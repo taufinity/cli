@@ -27,17 +27,18 @@ import (
 
 // fakeBanner is an httptest server speaking the banner-preview contract.
 type fakeBanner struct {
-	srv      *httptest.Server
-	mu       sync.Mutex
-	zipNames []string
-	rows     []map[string]string
-	gotRows  bool
-	keys     []string // template_key of every call
-	calls    int32
-	status   int // non-zero: answer this status instead
-	body     string
-	report   bannerReport
-	html     string
+	srv           *httptest.Server
+	mu            sync.Mutex
+	zipNames      []string
+	rows          []map[string]string
+	gotRows       bool
+	keys          []string // template_key of every call
+	answerLayouts []string
+	calls         int32
+	status        int // non-zero: answer this status instead
+	body          string
+	report        bannerReport
+	html          string
 
 	answer     []byte        // non-nil: send this as the 200 answer
 	delay      time.Duration // sleep before answering
@@ -79,6 +80,7 @@ func (f *fakeBanner) handle(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.zipNames, f.rows, f.gotRows = nil, nil, false
 	key := ""
+	answerLayout := ""
 	for {
 		p, err := mr.NextPart()
 		if err != nil {
@@ -96,12 +98,15 @@ func (f *fakeBanner) handle(w http.ResponseWriter, r *http.Request) {
 			}
 		case "template_key":
 			key = string(data)
+		case "answer_layout":
+			answerLayout = string(data)
 		case "rows":
 			f.gotRows = true
 			_ = json.Unmarshal(data, &f.rows)
 		}
 	}
 	f.keys = append(f.keys, key)
+	f.answerLayouts = append(f.answerLayouts, answerLayout)
 	status, body, rep, html := f.status, f.body, f.report, f.html
 	answer, delay, retryAfter := f.answer, f.delay, f.retryAfter
 	statusType := f.statusType
@@ -303,6 +308,26 @@ func TestBannerPreviewRequest(t *testing.T) {
 			t.Fatalf("400: %v", err)
 		}
 	})
+}
+
+// A 413 over the answer limit carries Studio's own Dutch advice; telling that
+// user to shrink a folder that is already under 32 MB sends them the wrong way.
+func TestBannerPreview413AnswerLimitShowsServerMessage(t *testing.T) {
+	const serverMsg = "het voorbeeld wordt 70 MB (de template is uitgepakt 7 MB, voor 10 regels), meer dan de limiet van 64 MB; kies minder regels (--row), of maak de bestanden in je template kleiner"
+	f := newFakeBanner(t)
+	dir := templateDir(t, nil)
+	body, _ := json.Marshal(map[string]string{"error": serverMsg})
+	f.status, f.body = http.StatusRequestEntityTooLarge, string(body)
+	_, err := f.source(t, dir).Fill(context.Background())
+	if err == nil {
+		t.Fatal("expected an error for 413")
+	}
+	if !strings.Contains(err.Error(), serverMsg) {
+		t.Fatalf("413 lost the server's message: %q", err.Error())
+	}
+	if strings.Contains(err.Error(), "32 MB") {
+		t.Fatalf("413 over the answer limit blames the folder: %q", err.Error())
+	}
 }
 
 // startBanner serves a fill and returns the base URL.

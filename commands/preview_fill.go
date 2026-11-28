@@ -95,6 +95,7 @@ type bannerCharge struct {
 }
 
 type bannerReport struct {
+	Layout   string        `json:"layout"`
 	Entry    string        `json:"entry"`
 	Width    int           `json:"width"`
 	Height   int           `json:"height"`
@@ -195,6 +196,9 @@ func buildBannerRequest(ctx context.Context, dir, templateKey string, rows []map
 			return nil, "", err
 		}
 	}
+	if err := w.WriteField("answer_layout", "shared"); err != nil {
+		return nil, "", err
+	}
 	if len(rows) > 0 {
 		js, err := json.Marshal(rows)
 		if err != nil {
@@ -241,6 +245,13 @@ func bannerHTTPErrorText(status int, body []byte) error {
 		}
 		return fmt.Errorf("de sjabloon kan niet worden gelezen: %s", msg)
 	case http.StatusRequestEntityTooLarge:
+		// Studio has two 413s. Over the answer limit (64 MB) it sends a Dutch
+		// sentence that names that limit and what to do (fewer rows, smaller
+		// files): show it as is, the folder may well be under 32 MB. Any other
+		// 413 is the upload limit on the folder.
+		if msg != "" && strings.Contains(msg, fmt.Sprintf("%d MB", bannerMaxAnswerBody>>20)) {
+			return errors.New(msg)
+		}
 		return errors.New("de map is te groot (maximaal 32 MB)")
 	case http.StatusTooManyRequests:
 		if msg == "" {
@@ -324,6 +335,9 @@ func readBannerReport(dir string) (*bannerReport, error) {
 	var r bannerReport
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return nil, fmt.Errorf("report.json is onleesbaar: %w", err)
+	}
+	if r.Layout == "" {
+		r.Layout = "rows"
 	}
 	if r.Entry == "" || len(r.Rows) == 0 {
 		return nil, errors.New("report.json mist het startbestand of de regels")
