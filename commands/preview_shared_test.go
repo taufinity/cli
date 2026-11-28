@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -102,40 +103,79 @@ func TestBannerServerSharedLayout(t *testing.T) {
 }
 
 func TestBannerServerSharedLayoutPathSafety(t *testing.T) {
-	for _, layout := range []string{"shared", "rows"} {
-		t.Run(layout, func(t *testing.T) {
-			rep := simpleReport()
-			rep.Layout = layout
-			s, _, _ := startBanner(t, rep, map[string]string{
-				"rows/0/index.html": "row", "shared/index.html": "shared",
-				"report.json": "secret", "rows/0/a\\b.css": "secret",
-			})
-			base := "/" + s.bannerKey
-			t.Run("encoded_dotdot_refused", func(t *testing.T) {
+	tests := []struct {
+		name  string
+		check func(*testing.T, func(string) int)
+	}{
+		{
+			name: "encoded_dotdot_refused",
+			check: func(t *testing.T, status func(string) int) {
 				for _, target := range []string{
 					"/rows/%2e%2e/report.json", "/rows/..%2freport.json",
 					"/rows/0/%2e%2e/%2e%2e/report.json", "/rows/0/..%5c..%5creport.json",
 				} {
-					if code := rawStatus(t, s.BannerOrigin(), base+target); code != http.StatusNotFound {
+					if code := status(target); code != http.StatusNotFound {
 						t.Errorf("%s: status = %d, want 404", target, code)
 					}
 				}
-			})
-			t.Run("backslash_refused", func(t *testing.T) {
-				if code := rawStatus(t, s.BannerOrigin(), base+"/rows/0/a%5cb.css"); code != http.StatusNotFound {
+			},
+		},
+		{
+			name: "backslash_refused",
+			check: func(t *testing.T, status func(string) int) {
+				if code := status("/rows/0/a%5cb.css"); code != http.StatusNotFound {
 					t.Fatalf("status = %d, want 404", code)
 				}
-			})
-			t.Run("direct_shared_path_refused", func(t *testing.T) {
-				if code := rawStatus(t, s.BannerOrigin(), base+"/shared/index.html"); code != http.StatusNotFound {
+			},
+		},
+		{
+			name: "direct_shared_path_refused",
+			check: func(t *testing.T, status func(string) int) {
+				if code := status("/shared/index.html"); code != http.StatusNotFound {
 					t.Fatalf("status = %d, want 404", code)
 				}
-			})
-			t.Run("report_json_unreachable", func(t *testing.T) {
-				if code := rawStatus(t, s.BannerOrigin(), base+"/rows/0/report.json"); code != http.StatusNotFound {
+			},
+		},
+		{
+			name: "report_json_unreachable",
+			check: func(t *testing.T, status func(string) int) {
+				if code := status("/rows/0/report.json"); code != http.StatusNotFound {
 					t.Fatalf("status = %d, want 404", code)
 				}
-			})
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, layout := range []string{"shared", "rows"} {
+				t.Run(layout, func(t *testing.T) {
+					dir := t.TempDir()
+					for name, contents := range map[string]string{
+						"rows/0/index.html": "row", "shared/index.html": "shared",
+						"report.json": "secret", "rows/0/a\\b.css": "secret",
+					} {
+						file := filepath.Join(dir, filepath.FromSlash(name))
+						if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.WriteFile(file, []byte(contents), 0o644); err != nil {
+							t.Fatal(err)
+						}
+					}
+					rep := simpleReport()
+					rep.Layout = layout
+					s := newBannerServer()
+					s.Swap(&bannerResult{Dir: dir, Report: rep})
+					handler := s.bannerHandler()
+					status := func(target string) int {
+						r := httptest.NewRequest(http.MethodGet, "http://localhost/"+s.bannerKey+target, nil)
+						w := httptest.NewRecorder()
+						handler.ServeHTTP(w, r)
+						return w.Code
+					}
+					tc.check(t, status)
+				})
+			}
 		})
 	}
 }
