@@ -9,7 +9,9 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"mime"
 	"net"
 	"net/http"
@@ -420,7 +422,9 @@ func (s *bannerServer) handleFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	info, err := os.Stat(full)
-	if (err != nil || info.IsDir()) && rep.Layout == "shared" {
+	// Only a row file that is not there (or is a folder) falls back to shared/;
+	// any other stat error is answered below like before.
+	if (errors.Is(err, fs.ErrNotExist) || (err == nil && info.IsDir())) && rep.Layout == "shared" {
 		sharedRoot := filepath.Join(dir, "shared") + string(os.PathSeparator)
 		shared := filepath.Join(dir, "shared", filepath.FromSlash(seg[2]))
 		if !strings.HasPrefix(shared, sharedRoot) {
