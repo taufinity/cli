@@ -39,7 +39,7 @@ jobs:
       - name: Smoke test the built binary
         shell: cmd
         run: |
-          taufinity.exe version
+          taufinity.exe version || exit /b 1
           taufinity.exe preview --help
       - name: Install the latest release with install.ps1
         shell: powershell
