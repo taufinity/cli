@@ -95,6 +95,7 @@ type bannerCharge struct {
 }
 
 type bannerReport struct {
+	Layout   string        `json:"layout"`
 	Entry    string        `json:"entry"`
 	Width    int           `json:"width"`
 	Height   int           `json:"height"`
@@ -194,6 +195,9 @@ func buildBannerRequest(ctx context.Context, dir, templateKey string, rows []map
 		if err := w.WriteField("template_key", templateKey); err != nil {
 			return nil, "", err
 		}
+	}
+	if err := w.WriteField("answer_layout", "shared"); err != nil {
+		return nil, "", err
 	}
 	if len(rows) > 0 {
 		js, err := json.Marshal(rows)
@@ -324,6 +328,9 @@ func readBannerReport(dir string) (*bannerReport, error) {
 	var r bannerReport
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return nil, fmt.Errorf("report.json is onleesbaar: %w", err)
+	}
+	if r.Layout == "" {
+		r.Layout = "rows"
 	}
 	if r.Entry == "" || len(r.Rows) == 0 {
 		return nil, errors.New("report.json mist het startbestand of de regels")

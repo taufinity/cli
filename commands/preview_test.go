@@ -27,17 +27,18 @@ import (
 
 // fakeBanner is an httptest server speaking the banner-preview contract.
 type fakeBanner struct {
-	srv      *httptest.Server
-	mu       sync.Mutex
-	zipNames []string
-	rows     []map[string]string
-	gotRows  bool
-	keys     []string // template_key of every call
-	calls    int32
-	status   int // non-zero: answer this status instead
-	body     string
-	report   bannerReport
-	html     string
+	srv           *httptest.Server
+	mu            sync.Mutex
+	zipNames      []string
+	rows          []map[string]string
+	gotRows       bool
+	keys          []string // template_key of every call
+	answerLayouts []string
+	calls         int32
+	status        int // non-zero: answer this status instead
+	body          string
+	report        bannerReport
+	html          string
 
 	answer     []byte        // non-nil: send this as the 200 answer
 	delay      time.Duration // sleep before answering
@@ -79,6 +80,7 @@ func (f *fakeBanner) handle(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.zipNames, f.rows, f.gotRows = nil, nil, false
 	key := ""
+	answerLayout := ""
 	for {
 		p, err := mr.NextPart()
 		if err != nil {
@@ -96,12 +98,15 @@ func (f *fakeBanner) handle(w http.ResponseWriter, r *http.Request) {
 			}
 		case "template_key":
 			key = string(data)
+		case "answer_layout":
+			answerLayout = string(data)
 		case "rows":
 			f.gotRows = true
 			_ = json.Unmarshal(data, &f.rows)
 		}
 	}
 	f.keys = append(f.keys, key)
+	f.answerLayouts = append(f.answerLayouts, answerLayout)
 	status, body, rep, html := f.status, f.body, f.report, f.html
 	answer, delay, retryAfter := f.answer, f.delay, f.retryAfter
 	statusType := f.statusType
