@@ -245,6 +245,13 @@ func bannerHTTPErrorText(status int, body []byte) error {
 		}
 		return fmt.Errorf("de sjabloon kan niet worden gelezen: %s", msg)
 	case http.StatusRequestEntityTooLarge:
+		// Studio has two 413s. Over the answer limit (64 MB) it sends a Dutch
+		// sentence that names that limit and what to do (fewer rows, smaller
+		// files): show it as is, the folder may well be under 32 MB. Any other
+		// 413 is the upload limit on the folder.
+		if msg != "" && strings.Contains(msg, fmt.Sprintf("%d MB", bannerMaxAnswerBody>>20)) {
+			return errors.New(msg)
+		}
 		return errors.New("de map is te groot (maximaal 32 MB)")
 	case http.StatusTooManyRequests:
 		if msg == "" {

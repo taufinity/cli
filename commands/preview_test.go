@@ -310,6 +310,26 @@ func TestBannerPreviewRequest(t *testing.T) {
 	})
 }
 
+// A 413 over the answer limit carries Studio's own Dutch advice; telling that
+// user to shrink a folder that is already under 32 MB sends them the wrong way.
+func TestBannerPreview413AnswerLimitShowsServerMessage(t *testing.T) {
+	const serverMsg = "het voorbeeld wordt 70 MB (de template is uitgepakt 7 MB, voor 10 regels), meer dan de limiet van 64 MB; kies minder regels (--row), of maak de bestanden in je template kleiner"
+	f := newFakeBanner(t)
+	dir := templateDir(t, nil)
+	body, _ := json.Marshal(map[string]string{"error": serverMsg})
+	f.status, f.body = http.StatusRequestEntityTooLarge, string(body)
+	_, err := f.source(t, dir).Fill(context.Background())
+	if err == nil {
+		t.Fatal("expected an error for 413")
+	}
+	if !strings.Contains(err.Error(), serverMsg) {
+		t.Fatalf("413 lost the server's message: %q", err.Error())
+	}
+	if strings.Contains(err.Error(), "32 MB") {
+		t.Fatalf("413 over the answer limit blames the folder: %q", err.Error())
+	}
+}
+
 // startBanner serves a fill and returns the base URL.
 func startBanner(t *testing.T, rep *bannerReport, files map[string]string) (*bannerServer, string, string) {
 	t.Helper()
