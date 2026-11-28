@@ -91,7 +91,7 @@ func renderHTTPError(step string, status int, body []byte) *renderError {
 	case http.StatusBadRequest:
 		text = step + ": ongeldig verzoek: " + msg
 	case http.StatusUnauthorized, http.StatusForbidden:
-		text = fmt.Sprintf("geen toegang (HTTP %d): log in met 'taufinity auth login'", status)
+		text = studioAccessError(status, body, GetOrg()).Error()
 	case http.StatusNotFound:
 		text = step + ": niet gevonden: " + msg
 	case http.StatusRequestEntityTooLarge:

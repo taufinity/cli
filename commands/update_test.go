@@ -128,3 +128,73 @@ func TestRunRollback_NoBackup(t *testing.T) {
 		t.Errorf("error message = %q, expected to mention 'no backup'", err.Error())
 	}
 }
+
+func TestReplaceBinary(t *testing.T) {
+	write := func(t *testing.T, p, content string) {
+		t.Helper()
+		if err := os.WriteFile(p, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(t *testing.T, p string) string {
+		t.Helper()
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	t.Run("windows_moves_running_exe_aside", func(t *testing.T) {
+		dir := t.TempDir()
+		exe, next := filepath.Join(dir, "taufinity.exe"), filepath.Join(dir, ".taufinity-update-1")
+		write(t, exe, "old binary")
+		write(t, next, "new binary")
+		if err := replaceBinary("windows", next, exe); err != nil {
+			t.Fatal(err)
+		}
+		if read(t, exe) != "new binary" {
+			t.Errorf("exe = %q", read(t, exe))
+		}
+		if read(t, exe+".old") != "old binary" {
+			t.Errorf(".old = %q", read(t, exe+".old"))
+		}
+		if _, err := os.Stat(next); !os.IsNotExist(err) {
+			t.Error("temp file still there")
+		}
+	})
+	t.Run("leftover_old_removed_next_run", func(t *testing.T) {
+		dir := t.TempDir()
+		exe := filepath.Join(dir, "taufinity.exe")
+		write(t, exe, "new binary")
+		write(t, exe+".old", "old binary")
+		removeLeftoverOld("windows", exe)
+		if _, err := os.Stat(exe + ".old"); !os.IsNotExist(err) {
+			t.Error(".old not removed")
+		}
+		if read(t, exe) != "new binary" {
+			t.Error("exe touched")
+		}
+		removeLeftoverOld("windows", exe) // nothing left: silent
+	})
+	t.Run("unix_renames_in_place", func(t *testing.T) {
+		dir := t.TempDir()
+		exe, next := filepath.Join(dir, "taufinity"), filepath.Join(dir, ".taufinity-update-1")
+		write(t, exe, "old binary")
+		write(t, next, "new binary")
+		if err := replaceBinary("linux", next, exe); err != nil {
+			t.Fatal(err)
+		}
+		if read(t, exe) != "new binary" {
+			t.Errorf("exe = %q", read(t, exe))
+		}
+		if _, err := os.Stat(exe + ".old"); !os.IsNotExist(err) {
+			t.Error("unix must not leave a .old")
+		}
+		write(t, exe+".old", "x")
+		removeLeftoverOld("linux", exe)
+		if _, err := os.Stat(exe + ".old"); err != nil {
+			t.Error("non-windows must not touch .old")
+		}
+	})
+}

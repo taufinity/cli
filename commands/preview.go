@@ -200,6 +200,9 @@ func runBannerPreview(cmd *cobra.Command, args []string) error {
 	}
 	srv.Swap(res)
 	go func() { _ = srv.Serve(ln) }()
+	if failed := bannerFailedRowsText(res.Report); failed != "" {
+		Print("%s\n", failed)
+	}
 
 	Print("Voorbeeld op %s\n", srv.URL())
 	if !bannerNoOpen {
@@ -222,7 +225,7 @@ func runBannerPreview(cmd *cobra.Command, args []string) error {
 		case !filled:
 			Print("Gewijzigd; de preview wordt ververst zodra er een browsertabblad opent.\n")
 		case err == nil:
-			Print("Ververst.\n")
+			Print("%s\n", bannerRefillMessage(sess.LastReport()))
 		}
 	}))
 	Print("Gestopt.\n")

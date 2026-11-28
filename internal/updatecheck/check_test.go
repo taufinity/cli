@@ -26,7 +26,7 @@ func withTempHome(t *testing.T) string {
 func TestCacheRoundTrip(t *testing.T) {
 	withTempHome(t)
 
-	c := Cache{CheckedAt: time.Now().UTC().Truncate(time.Second), LatestSHA: "abc123"}
+	c := Cache{CheckedAt: time.Now().UTC().Truncate(time.Second), LatestVersion: "v1.2.3"}
 	if err := SaveCache(c); err != nil {
 		t.Fatalf("SaveCache: %v", err)
 	}
@@ -35,15 +35,15 @@ func TestCacheRoundTrip(t *testing.T) {
 	if !got.CheckedAt.Equal(c.CheckedAt) {
 		t.Errorf("CheckedAt = %v, want %v", got.CheckedAt, c.CheckedAt)
 	}
-	if got.LatestSHA != c.LatestSHA {
-		t.Errorf("LatestSHA = %q, want %q", got.LatestSHA, c.LatestSHA)
+	if got.LatestVersion != c.LatestVersion {
+		t.Errorf("LatestVersion = %q, want %q", got.LatestVersion, c.LatestVersion)
 	}
 }
 
 func TestSaveCacheAtomic_NoTmpLeftBehind(t *testing.T) {
 	withTempHome(t)
 
-	if err := SaveCache(Cache{CheckedAt: time.Now(), LatestSHA: "ok"}); err != nil {
+	if err := SaveCache(Cache{CheckedAt: time.Now(), LatestVersion: "v1.0.0"}); err != nil {
 		t.Fatalf("SaveCache: %v", err)
 	}
 
@@ -110,53 +110,53 @@ func TestCacheIsFresh(t *testing.T) {
 	}
 }
 
-func TestFetchSHA_Success(t *testing.T) {
+func TestFetchLatestVersion_Success(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"sha":"deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"}`))
+		_, _ = w.Write([]byte(`{"tag_name":"v0.6.29"}`))
 	}))
 	defer srv.Close()
 
-	sha, err := fetchSHA(context.Background(), srv.URL, srv.Client())
+	sha, err := fetchLatestVersion(context.Background(), srv.URL, srv.Client())
 	if err != nil {
-		t.Fatalf("fetchSHA: %v", err)
+		t.Fatalf("fetchLatestVersion: %v", err)
 	}
-	if sha != "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef" {
+	if sha != "v0.6.29" {
 		t.Errorf("sha = %q", sha)
 	}
 }
 
-func TestFetchSHA_403(t *testing.T) {
+func TestFetchLatestVersion_403(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 	}))
 	defer srv.Close()
 
-	_, err := fetchSHA(context.Background(), srv.URL, srv.Client())
+	_, err := fetchLatestVersion(context.Background(), srv.URL, srv.Client())
 	if err == nil {
 		t.Fatal("expected error on 403, got nil")
 	}
 }
 
-func TestFetchSHA_5xx(t *testing.T) {
+func TestFetchLatestVersion_5xx(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer srv.Close()
 
-	_, err := fetchSHA(context.Background(), srv.URL, srv.Client())
+	_, err := fetchLatestVersion(context.Background(), srv.URL, srv.Client())
 	if err == nil {
 		t.Fatal("expected error on 5xx, got nil")
 	}
 }
 
-func TestFetchSHA_EmptySHA(t *testing.T) {
+func TestFetchLatestVersion_EmptySHA(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"sha":""}`))
+		_, _ = w.Write([]byte(`{"tag_name":""}`))
 	}))
 	defer srv.Close()
 
-	_, err := fetchSHA(context.Background(), srv.URL, srv.Client())
+	_, err := fetchLatestVersion(context.Background(), srv.URL, srv.Client())
 	if err == nil {
 		t.Fatal("expected error on empty sha, got nil")
 	}
@@ -165,7 +165,7 @@ func TestFetchSHA_EmptySHA(t *testing.T) {
 func TestRunner_SuccessWritesCache(t *testing.T) {
 	withTempHome(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"sha":"abcdef1234567890"}`))
+		_, _ = w.Write([]byte(`{"tag_name":"v9.9.9"}`))
 	}))
 	defer srv.Close()
 
@@ -179,15 +179,15 @@ func TestRunner_SuccessWritesCache(t *testing.T) {
 	r.Wait(5 * time.Second)
 
 	got := LoadCache()
-	if got.LatestSHA != "abcdef1234567890" {
-		t.Errorf("LatestSHA = %q", got.LatestSHA)
+	if got.LatestVersion != "v9.9.9" {
+		t.Errorf("LatestVersion = %q", got.LatestVersion)
 	}
 	if got.CheckedAt.IsZero() {
 		t.Error("CheckedAt is zero after successful check")
 	}
 }
 
-func TestRunner_FailureCachesEmptySHA(t *testing.T) {
+func TestRunner_FailureCachesEmptyVersion(t *testing.T) {
 	withTempHome(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -204,8 +204,8 @@ func TestRunner_FailureCachesEmptySHA(t *testing.T) {
 	r.Wait(5 * time.Second)
 
 	got := LoadCache()
-	if got.LatestSHA != "" {
-		t.Errorf("LatestSHA = %q, want empty (failure backs off)", got.LatestSHA)
+	if got.LatestVersion != "" {
+		t.Errorf("LatestVersion = %q, want empty (failure backs off)", got.LatestVersion)
 	}
 	if got.CheckedAt.IsZero() {
 		t.Error("CheckedAt must be set even on failure so we back off 24h")
@@ -239,91 +239,124 @@ func TestRunner_WaitTimeout(t *testing.T) {
 }
 
 func TestShouldWarn(t *testing.T) {
-	freshOutOfDate := Cache{
-		CheckedAt: time.Now(),
-		LatestSHA: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
-	}
-	info := buildinfo.Info{
-		Version: "abc1234",
-		Commit:  "abc1234567890abc",
-	}
+	cache := func(v string) Cache { return Cache{CheckedAt: time.Now(), LatestVersion: v} }
+	rel := func(v string) buildinfo.Info { return buildinfo.Info{Version: v, Commit: "abc1234567890abc"} }
 
-	tests := []struct {
-		name string
-		info buildinfo.Info
-		c    Cache
-		o    Options
-		env  string
-		want bool
-	}{
-		{"behind, no opts → warn", info, freshOutOfDate, Options{}, "", true},
-		{"quiet suppresses", info, freshOutOfDate, Options{Quiet: true}, "", false},
-		{"config-disabled suppresses", info, freshOutOfDate, Options{ConfigDisabled: true}, "", false},
-		{"annotation suppresses", info, freshOutOfDate, Options{CommandSuppress: true}, "", false},
-		{"env var suppresses", info, freshOutOfDate, Options{}, "1", false},
-		{"dirty tree never warns", buildinfo.Info{Commit: "abc1234567890abc", Dirty: true}, freshOutOfDate, Options{}, "", false},
-		{"empty latest SHA → silent", info, Cache{CheckedAt: time.Now()}, Options{}, "", false},
-		{"unknown commit → silent", buildinfo.Info{Commit: "unknown"}, freshOutOfDate, Options{}, "", false},
-		{
-			"short ldflag SHA matches long github SHA prefix → no warn",
-			buildinfo.Info{Commit: "deadbee"},
-			Cache{CheckedAt: time.Now(), LatestSHA: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"},
-			Options{}, "", false,
-		},
-		{
-			"different SHAs of equal length → warn",
-			buildinfo.Info{Commit: "deadbeef1111aaaa"},
-			Cache{CheckedAt: time.Now(), LatestSHA: "deadbeef2222bbbb"},
-			Options{}, "", true,
-		},
-		{
-			"short SHA too short → silent (defensive)",
-			buildinfo.Info{Commit: "abc"},
-			freshOutOfDate, Options{}, "", false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if tt.env != "" {
-				t.Setenv(EnvDisable, tt.env)
+	t.Run("older_cached_main_sha_no_warning", func(t *testing.T) {
+		// The running v0.6.29 is the newest release; the cached value is the
+		// head SHA of main from an older CLI. It must never count as newer.
+		home := withTempHome(t)
+		dir := filepath.Join(home, ".config", "taufinity")
+		_ = os.MkdirAll(dir, 0o700)
+		legacy := `{"checked_at":"` + time.Now().UTC().Format(time.RFC3339) + `","latest_sha":"db2c158aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`
+		if err := os.WriteFile(filepath.Join(dir, "update-check.json"), []byte(legacy), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if shouldWarn(buildinfo.Info{Version: "v0.6.29", Commit: "6b1d028"}, LoadCache(), Options{}) {
+			t.Error("warned on a cached main SHA")
+		}
+	})
+	t.Run("newer_release_warns", func(t *testing.T) {
+		if !shouldWarn(rel("v0.6.29"), cache("v0.6.30"), Options{}) {
+			t.Error("expected warning")
+		}
+		if !shouldWarn(rel("v0.6.29"), cache("v0.10.0"), Options{}) {
+			t.Error("v0.10.0 must be newer than v0.6.29 (numeric, not text, compare)")
+		}
+		var buf bytes.Buffer
+		if !MaybeWarn(&buf, rel("v0.6.29"), cache("v0.6.30"), Options{}) || !contains(buf.String(), "v0.6.30") || !contains(buf.String(), "taufinity update") {
+			t.Errorf("message %q", buf.String())
+		}
+	})
+	t.Run("same_version_silent", func(t *testing.T) {
+		if shouldWarn(rel("v0.6.29"), cache("v0.6.29"), Options{}) {
+			t.Error("warned on same version")
+		}
+	})
+	t.Run("older_release_silent", func(t *testing.T) {
+		if shouldWarn(rel("v0.6.29"), cache("v0.6.28"), Options{}) {
+			t.Error("warned on an older release")
+		}
+	})
+	t.Run("dev_build_silent", func(t *testing.T) {
+		for _, info := range []buildinfo.Info{
+			{Version: "dev", Commit: "unknown"},
+			{Version: "abc1234", Commit: "abc1234567890abc"},
+			{Version: "abc1234 (2026-05-12)", Commit: "abc1234567890abc"},
+			{Version: "v0.6.29+dirty", Commit: "abc1234567890abc", Dirty: true},
+		} {
+			if shouldWarn(info, cache("v9.9.9"), Options{}) {
+				t.Errorf("warned for build %q", info.Version)
 			}
-			if got := shouldWarn(tt.info, tt.c, tt.o); got != tt.want {
-				t.Errorf("shouldWarn = %v, want %v", got, tt.want)
+		}
+	})
+	t.Run("legacy_cache_refetched", func(t *testing.T) {
+		home := withTempHome(t)
+		dir := filepath.Join(home, ".config", "taufinity")
+		_ = os.MkdirAll(dir, 0o700)
+		legacy := `{"checked_at":"` + time.Now().UTC().Format(time.RFC3339) + `","latest_sha":"db2c158aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`
+		if err := os.WriteFile(filepath.Join(dir, "update-check.json"), []byte(legacy), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c := LoadCache()
+		if c.IsFresh(time.Now(), DefaultCacheMaxAge) {
+			t.Error("legacy cache counted as fresh: it would not be fetched again")
+		}
+		if shouldWarn(rel("v0.6.29"), c, Options{}) {
+			t.Error("legacy cache warned")
+		}
+	})
+	t.Run("opt_outs", func(t *testing.T) {
+		newer := cache("v9.9.9")
+		for name, o := range map[string]Options{"quiet": {Quiet: true}, "config": {ConfigDisabled: true}, "annotation": {CommandSuppress: true}} {
+			if shouldWarn(rel("v0.6.29"), newer, o) {
+				t.Errorf("%s did not suppress", name)
 			}
-		})
-	}
+		}
+		t.Setenv(EnvDisable, "1")
+		if shouldWarn(rel("v0.6.29"), newer, Options{}) {
+			t.Error("env var did not suppress")
+		}
+	})
+	t.Run("fixture_shape", func(t *testing.T) {
+		// Real response shape of GitHub's releases/latest, captured in testdata.
+		data, err := os.ReadFile(filepath.Join("testdata", "release_latest.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(data) }))
+		defer srv.Close()
+		tag, err := fetchLatestVersion(context.Background(), srv.URL, srv.Client())
+		if err != nil || tag == "" {
+			t.Fatalf("tag %q err %v", tag, err)
+		}
+		if _, ok := parseSemver(tag); !ok {
+			t.Errorf("tag %q is not a release version", tag)
+		}
+	})
 }
 
-func TestMaybeWarn_WritesFormattedLine(t *testing.T) {
-	var buf bytes.Buffer
-	info := buildinfo.Info{Commit: "abc1234567890"}
-	cache := Cache{CheckedAt: time.Now(), LatestSHA: "def4567890abc"}
-
-	warned := MaybeWarn(&buf, info, cache, Options{})
-	if !warned {
-		t.Fatal("expected warning")
-	}
-	out := buf.String()
-	if !contains(out, "abc1234") || !contains(out, "def4567") {
-		t.Errorf("output missing short SHAs: %q", out)
-	}
-	if !contains(out, "taufinity update") {
-		t.Errorf("output missing command hint: %q", out)
+func TestIsNewerVersion(t *testing.T) {
+	for _, tt := range []struct {
+		cur, latest string
+		want        bool
+	}{
+		{"v0.6.29", "v0.6.30", true}, {"v0.6.29", "v1.0.0", true}, {"v1.0.0-rc1", "v1.0.0", true},
+		{"v1.0.0", "v1.0.0-rc1", false}, {"v0.6.29", "v0.6.29", false}, {"dev", "v1.0.0", false}, {"v1.0.0", "main", false},
+	} {
+		if got := IsNewerVersion(tt.cur, tt.latest); got != tt.want {
+			t.Errorf("IsNewerVersion(%q,%q)=%v", tt.cur, tt.latest, got)
+		}
 	}
 }
 
 func TestMaybeWarn_NoWriteWhenSuppressed(t *testing.T) {
 	var buf bytes.Buffer
-	info := buildinfo.Info{Commit: "abc1234567890"}
-	cache := Cache{CheckedAt: time.Now(), LatestSHA: "def4567890abc"}
+	info := buildinfo.Info{Version: "v0.6.29", Commit: "abc1234567890"}
+	cache := Cache{CheckedAt: time.Now(), LatestVersion: "v0.7.0"}
 
-	warned := MaybeWarn(&buf, info, cache, Options{Quiet: true})
-	if warned {
-		t.Error("warned despite Quiet=true")
-	}
-	if buf.Len() != 0 {
-		t.Errorf("wrote despite suppression: %q", buf.String())
+	if MaybeWarn(&buf, info, cache, Options{Quiet: true}) || buf.Len() != 0 {
+		t.Errorf("wrote despite Quiet: %q", buf.String())
 	}
 }
 

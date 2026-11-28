@@ -14,6 +14,18 @@ Installs the `taufinity` binary and a daily background update-check that sends a
 
 Alternatively, download `taufinity_darwin_installer.pkg` from [GitHub Releases](https://github.com/taufinity/cli/releases) and double-click to install.
 
+### Windows
+
+Open PowerShell (or run this from cmd) and paste:
+
+```
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/taufinity/cli/releases/latest/download/install.ps1 | iex"
+```
+
+The script downloads `taufinity_windows_amd64.exe` and `checksums.txt` from the latest GitHub release and refuses to install when the SHA256 does not match. It installs to `%LOCALAPPDATA%\Programs\taufinity\taufinity.exe`, adds that folder to your user PATH when it is missing (no admin rights needed), and prints `taufinity version` plus the next step, `taufinity auth login`. Open a new terminal afterwards so the PATH change applies.
+
+`taufinity update` works on Windows too: the running `taufinity.exe` is moved aside to `taufinity.exe.old` and the new binary takes its place. The leftover `.old` file is removed on the next run.
+
 ### macOS / Linux (Go 1.21+)
 
 ```bash
@@ -54,7 +66,7 @@ taufinity update --rollback  # restore the previous binary
 
 #### Staleness warning
 
-On every invocation, taufinity makes a background call to GitHub (cached for 24h) and prints a one-line stderr warning when a newer commit is available on `main`. The check never blocks the command. Suppress it with:
+On every invocation, taufinity makes a background call to GitHub (cached for 24h) and prints a one-line stderr warning when a newer release than the one you run is available (the same source `taufinity update` uses). Dev builds and dirty builds stay silent. The check never blocks the command. Suppress it with:
 
 ```bash
 TAUFINITY_NO_UPDATE_CHECK=1 taufinity ...       # one-off
@@ -206,7 +218,9 @@ taufinity playbook trigger <playbook-id>
 | `playbook trigger <id>` | Trigger a playbook run |
 | `playbook list` | List available playbooks |
 | `playbook runs <id>` | Show recent runs |
-| `org list` | List organizations |
+| `org list` | List your organizations with the status Studio returns |
+| `org use <id of naam>` | Work in this organization from now on |
+| `doctor` | Check version, login, organization and Studio in one block for a support chat |
 | `mcp login` | Write credentials to project `.mcp.json` for Claude Code |
 | `mcp install` | Add Taufinity Studio to one or more clients (`--client`) |
 | `mcp uninstall` | Remove Taufinity Studio from one or more clients (`--client`) |
@@ -214,6 +228,22 @@ taufinity playbook trigger <playbook-id>
 | `mcp stdio` | Run a stdio MCP bridge to Studio's `/mcp` endpoint (for stdio-only clients) |
 | `update [--check\|--rollback]` | Update taufinity to the latest version (or check/rollback) |
 | `version` | Print version info |
+
+### Organisaties en `doctor`
+
+#### `taufinity org list`
+
+Toont je organisaties met de status die Studio meldt (`approved`, `pending` of `rejected`), de actieve organisatie met `(actief)`, en sluit af met `Wisselen: taufinity org use <id>`.
+
+#### `taufinity org use <id of naam>`
+
+Zoekt de organisatie op in Studio (het id exact, of de naam zonder hoofdletter-gevoeligheid), bewaart haar als standaard zoals `taufinity config set org <id>` en meldt `Je werkt nu in <naam> (<id>).` Een dubbele naam wordt geweigerd met de lijst van overeenkomsten, een onbekende naam of id met de lijst van je organisaties. Meldt Studio een andere status dan `approved`, dan volgt een waarschuwing: previews en renders worden dan geweigerd.
+
+Na `taufinity auth login` meldt de CLI in welke organisatie je werkt. Is die niet goedgekeurd, dan toont ze je organisaties en kies je er zelf een met `org use`; de CLI kiest nooit voor je. Krijg je bij `taufinity preview` een melding dat je organisatie niet is goedgekeurd, dan is `org use` ook de oplossing, opnieuw inloggen verandert niets.
+
+#### `taufinity doctor`
+
+Eén blok om in een supportchat te plakken: CLI-versie (en of er een nieuwere release is), besturingssysteem, API-URL, login (e-mailadres, geldigheid van het toegangstoken en of er een verversingstoken is, nooit een token), huidige organisatie met id, naam en de status die Studio meldt, en of Studio antwoordt. Elke regel begint met `OK` of met `FIX` en een korte aanwijzing, bijvoorbeeld `niet ingelogd: taufinity auth login` of `organisatie niet goedgekeurd: taufinity org use <id>`. Het afsluitcijfer is 0 als alles OK is, anders 1.
 
 ### One-command install across MCP clients
 

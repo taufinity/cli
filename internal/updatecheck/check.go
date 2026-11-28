@@ -1,5 +1,4 @@
-// Package updatecheck queries GitHub for the latest commit on the CLI's main
-// branch, caches the result for 24h, and prints a one-line stderr warning when
+// Package updatecheck queries GitHub for the latest CLI release, caches the result for 24h, and prints a one-line stderr warning when
 // the running binary is behind.
 //
 // Design constraints:
@@ -18,7 +17,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -27,7 +25,7 @@ import (
 
 // Defaults.
 const (
-	DefaultAPIURL      = "https://api.github.com/repos/taufinity/cli/commits/main"
+	DefaultAPIURL      = "https://api.github.com/repos/taufinity/cli/releases/latest"
 	DefaultCacheMaxAge = 24 * time.Hour
 	DefaultHTTPTimeout = 2 * time.Second
 
@@ -41,11 +39,11 @@ const (
 	AnnotationSuppress = "suppress-update-warning"
 )
 
-// fetchSHA queries the GitHub commits API and returns the head SHA of the
-// configured branch. The httpClient is injectable for tests; pass nil for the
-// default (http.DefaultClient is NOT suitable — we always want our own short
+// fetchLatestVersion queries the GitHub releases API and returns the tag of the
+// latest release, the same source `taufinity update` uses. The httpClient is
+// injectable for tests; pass nil for the default (we always want our own short
 // timeout, applied at the context level).
-func fetchSHA(ctx context.Context, apiURL string, httpClient *http.Client) (string, error) {
+func fetchLatestVersion(ctx context.Context, apiURL string, httpClient *http.Client) (string, error) {
 	if httpClient == nil {
 		httpClient = &http.Client{}
 	}
@@ -68,15 +66,15 @@ func fetchSHA(ctx context.Context, apiURL string, httpClient *http.Client) (stri
 	}
 
 	var payload struct {
-		SHA string `json:"sha"`
+		TagName string `json:"tag_name"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
 		return "", err
 	}
-	if payload.SHA == "" {
-		return "", fmt.Errorf("github api returned empty sha")
+	if payload.TagName == "" {
+		return "", fmt.Errorf("github api returned empty tag_name")
 	}
-	return payload.SHA, nil
+	return payload.TagName, nil
 }
 
 // Runner controls a background staleness check.
@@ -117,16 +115,16 @@ func (r *Runner) Start(ctx context.Context) {
 		cctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 
-		sha, err := fetchSHA(cctx, apiURL, r.HTTPClient)
+		tag, err := fetchLatestVersion(cctx, apiURL, r.HTTPClient)
 		if err != nil {
 			if r.Debug != nil {
 				fmt.Fprintf(r.Debug, "updatecheck: %v\n", err)
 			}
 			// Cache the failure for the full cache window so we back off.
-			_ = SaveCache(Cache{CheckedAt: nowFn(), LatestSHA: ""})
+			_ = SaveCache(Cache{CheckedAt: nowFn(), LatestVersion: ""})
 			return
 		}
-		_ = SaveCache(Cache{CheckedAt: nowFn(), LatestSHA: sha})
+		_ = SaveCache(Cache{CheckedAt: nowFn(), LatestVersion: tag})
 	}()
 }
 
@@ -164,7 +162,10 @@ type Options struct {
 	CommandSuppress bool
 }
 
-// shouldWarn applies the opt-out matrix. Pure function, easy to test.
+// shouldWarn applies the opt-out matrix. Pure function, easy to test. It warns
+// only when the cached latest release is semantically newer than the running
+// version: a cache that holds nothing, or a version that is no release (dev,
+// short SHA), stays silent.
 func shouldWarn(info buildinfo.Info, cache Cache, opts Options) bool {
 	if info.Dirty {
 		return false
@@ -175,65 +176,33 @@ func shouldWarn(info buildinfo.Info, cache Cache, opts Options) bool {
 	if os.Getenv(EnvDisable) == "1" {
 		return false
 	}
-	if cache.LatestSHA == "" {
-		// Either we've never checked, or the last check failed. Either way,
-		// no comparison is possible — stay silent.
-		return false
-	}
-	if info.Commit == "unknown" {
-		// Built without VCS info, no way to compare.
-		return false
-	}
-
-	current := strings.ToLower(info.Commit)
-	latest := strings.ToLower(cache.LatestSHA)
-
-	// Either could be a short SHA; compare on the prefix of the shorter one.
-	n := len(current)
-	if len(latest) < n {
-		n = len(latest)
-	}
-	if n < 7 {
-		// Implausible — protect against false alarms.
-		return false
-	}
-	return current[:n] != latest[:n]
+	return IsBehind(info, cache)
 }
 
-// IsBehind reports whether the running binary's commit differs from the cached
-// latest SHA. Returns false when either value is missing or too short to
-// compare safely (dirty tree, built without VCS info, never checked).
-// It is the pure staleness predicate — callers decide what to do with it.
+// IsBehind reports whether the cached latest release is newer than the running
+// binary's version. False when either is missing, not a release version, or the
+// build is dirty. It is the pure staleness predicate: callers decide what to do.
 func IsBehind(info buildinfo.Info, cache Cache) bool {
-	if info.Dirty || info.Commit == "unknown" || cache.LatestSHA == "" {
+	if info.Dirty || cache.LatestVersion == "" {
 		return false
 	}
-	current := strings.ToLower(info.Commit)
-	latest := strings.ToLower(cache.LatestSHA)
-	n := len(current)
-	if len(latest) < n {
-		n = len(latest)
-	}
-	if n < 7 {
-		return false
-	}
-	return current[:n] != latest[:n]
+	return IsNewerVersion(info.Version, cache.LatestVersion)
 }
 
-// MaybeWarn writes a one-line warning to out if the current binary is behind
-// the cached latest SHA. Returns true if it wrote.
+// MaybeWarn writes a one-line warning to out if a newer release exists.
+// Returns true if it wrote.
 func MaybeWarn(out io.Writer, info buildinfo.Info, cache Cache, opts Options) bool {
 	if !shouldWarn(info, cache, opts) {
 		return false
 	}
-	currentShort := info.Commit
-	if len(currentShort) > 7 {
-		currentShort = currentShort[:7]
-	}
-	latestShort := cache.LatestSHA
-	if len(latestShort) > 7 {
-		latestShort = latestShort[:7]
-	}
-	fmt.Fprintf(out, "A newer taufinity is available (%s → %s). Run: taufinity update\n", currentShort, latestShort)
+	fmt.Fprintf(out, "A newer taufinity is available (%s → %s). Run: taufinity update\n", info.Version, cache.LatestVersion)
 	return true
+}
+
+// FetchLatest asks GitHub for the tag of the latest release right now,
+// bypassing the cache. For commands that report on it (taufinity doctor).
+func FetchLatest(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return fetchLatestVersion(ctx, DefaultAPIURL, nil)
 }

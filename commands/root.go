@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -64,6 +65,12 @@ to upload and preview your templates.`,
 		// renew or delete the production session.
 		auth.UseAPIURL(flagAPIURL)
 		resolveSite()
+
+		// A Windows update leaves the old exe as <exe>.old (a running exe cannot
+		// be overwritten); remove it now that nothing runs from it.
+		if exe, err := os.Executable(); err == nil {
+			removeLeftoverOld(runtime.GOOS, exe)
+		}
 
 		return nil
 	},

@@ -20,3 +20,35 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test ./...
+
+  # The Windows paths (path separators, replacing a running exe, the install
+  # script) run nowhere else, so this job runs on every pull request.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test ./...
+      - name: Build taufinity.exe
+        run: go build -o taufinity.exe ./cmd/taufinity
+      - name: Smoke test the built binary
+        shell: cmd
+        run: |
+          taufinity.exe version
+          taufinity.exe preview --help
+      - name: Install the latest release with install.ps1
+        shell: powershell
+        run: ./scripts/install.ps1
+      - name: Run the installed binary from the new PATH in a fresh shell
+        shell: powershell
+        run: |
+          # A new process only sees what is stored for the user and machine,
+          # not what the installer step changed in its own session.
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          taufinity version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

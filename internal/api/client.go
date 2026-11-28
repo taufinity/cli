@@ -259,6 +259,29 @@ func (c *Client) SetDryRunOutput(w io.Writer) {
 	c.dryRunOut = w
 }
 
+// Environment variables that carry a ready-made bearer token. They apply to
+// every command through the one token path below (getToken), so no command
+// resolves tokens on its own.
+const (
+	// EnvImpersonationToken is set by `taufinity as-user` for its sub-command.
+	EnvImpersonationToken = "TAUFINITY_IMPERSONATION_TOKEN"
+	// EnvAdminToken is a Studio admin token for automation.
+	EnvAdminToken = "TAUFINITY_ADMIN_TOKEN"
+)
+
+// fixedToken is the token that needs no stored login and is never renewed:
+// the explicit one (SetAuth), then TAUFINITY_IMPERSONATION_TOKEN, then
+// TAUFINITY_ADMIN_TOKEN. Empty means "use the stored login".
+func (c *Client) fixedToken() string {
+	if c.authToken != "" {
+		return c.authToken
+	}
+	if t := os.Getenv(EnvImpersonationToken); t != "" {
+		return t
+	}
+	return os.Getenv(EnvAdminToken)
+}
+
 // SetAuth sets an explicit auth token (overrides saved credentials).
 func (c *Client) SetAuth(token string) {
 	c.authToken = token
@@ -365,7 +388,7 @@ func (c *Client) authed(ctx context.Context, method, url string, logBody []byte,
 	}
 	c.logResponse(resp.StatusCode, resp.Body)
 
-	if resp.StatusCode == http.StatusUnauthorized && c.authToken == "" {
+	if resp.StatusCode == http.StatusUnauthorized && c.fixedToken() == "" {
 		fresh, rerr := c.RenewAfterReject(ctx, token)
 		if rerr != nil {
 			c.logTokenError(rerr)
@@ -595,8 +618,8 @@ func (c *Client) Token(ctx context.Context) (string, error) {
 // client for staging never reads, renews or deletes the production session.
 func (c *Client) getToken(ctx context.Context) (string, error) {
 	// Use explicit token if set (no renewal needed).
-	if c.authToken != "" {
-		return c.authToken, nil
+	if t := c.fixedToken(); t != "" {
+		return t, nil
 	}
 
 	creds, err := auth.LoadCredentialsFor(c.baseURL)
@@ -623,7 +646,7 @@ var ErrSessionRejected = errors.New("the server rejected the session and no refr
 //
 // The refresh goes to this client's host, with that host's credentials.
 func (c *Client) RenewAfterReject(ctx context.Context, rejected string) (string, error) {
-	if c.authToken != "" {
+	if c.fixedToken() != "" {
 		return "", fmt.Errorf("the server rejected the explicitly set token")
 	}
 	creds, err := auth.LoadCredentialsFor(c.baseURL)

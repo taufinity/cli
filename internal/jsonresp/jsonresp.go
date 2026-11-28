@@ -55,6 +55,11 @@ func (e *NonJSONError) Error() string {
 // Anything else (JSON, empty, plain text) returns nil and is left to the
 // caller.
 func Check(rawURL string, status int, contentType string, body []byte) error {
+	// 204 and 205 carry no body by definition, so a Content-Type on them (an
+	// edge may add text/html) says nothing about what the app answered.
+	if (status == 204 || status == 205) && len(bytes.TrimSpace(body)) == 0 {
+		return nil
+	}
 	if !IsHTML(contentType, body) {
 		return nil
 	}
