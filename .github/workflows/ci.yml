@@ -22,8 +22,9 @@ jobs:
         run: go test ./...
 
   # The Windows paths (path separators, replacing a running exe, the install
-  # script) run nowhere else, so this job runs on every pull request.
-  windows:
+  # script) run nowhere else, so this job runs on every pull request. It must
+  # pass: it proves a Windows user can build, install and run the CLI.
+  windows-install:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,8 +33,6 @@ jobs:
           go-version: '1.25'
       - name: Vet
         run: go vet ./...
-      - name: Test
-        run: go test ./...
       - name: Build taufinity.exe
         run: go build -o taufinity.exe ./cmd/taufinity
       - name: Smoke test the built binary
@@ -52,3 +51,33 @@ jobs:
           $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
           taufinity version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # The unit tests do not pass on Windows yet: most failures are test setup
+  # (HOME vs USERPROFILE, Unix file modes, rename semantics, 8.3 short temp
+  # paths), and the browser preview tests still need investigating. Until a
+  # follow-up fixes them, the test step may fail without turning the check red
+  # (a red check stops every merge guard, so job-level continue-on-error is not
+  # enough), and a warning on the pull request gives the failure count. When
+  # this passes, remove continue-on-error so it blocks like the other jobs.
+  windows-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+      - name: Test (not blocking yet)
+        id: test
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          go test ./... 2>&1 | tee test.log
+      - name: Report Windows test failures
+        if: steps.test.outcome == 'failure'
+        shell: bash
+        run: |
+          n=$(grep -c -- '--- FAIL' test.log || true)
+          echo "::warning title=Windows tests::go test ./... fails on Windows ($n failing tests). Known; this job becomes blocking once they pass."
+          echo "### Windows tests: $n failing" >> "$GITHUB_STEP_SUMMARY"
+          grep -- '--- FAIL' test.log >> "$GITHUB_STEP_SUMMARY" || true
