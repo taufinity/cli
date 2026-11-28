@@ -222,7 +222,7 @@ func runDownload(cmd *cobra.Command, rel *githubRelease) error {
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "Backed up current binary to %s\n", backupPath)
 
-	if err := os.Rename(tmpPath, currentExe); err != nil {
+	if err := replaceBinary(runtime.GOOS, tmpPath, currentExe); err != nil {
 		// Same-dir temp should always be on the same device, but handle the edge case.
 		if copyErr := copyFile(tmpPath, currentExe); copyErr != nil {
 			_ = restoreBackup(backupPath, currentExe)
@@ -273,7 +273,7 @@ func runRollback() error {
 		return err
 	}
 
-	if err := restoreBackup(backupPath, currentExe); err != nil {
+	if err := replaceBinary(runtime.GOOS, backupPath, currentExe); err != nil {
 		return fmt.Errorf("restore: %w", err)
 	}
 
@@ -424,4 +424,35 @@ func copyFile(src, dst string) error {
 
 func restoreBackup(src, dst string) error {
 	return os.Rename(src, dst)
+}
+
+// replaceBinary puts newPath in place of the executable at exe. On Windows a
+// running exe cannot be overwritten or replaced by a rename, but it can be
+// renamed: the running file moves aside to <exe>.old and the new one takes its
+// name (removeLeftoverOld cleans the .old up on a later run). Elsewhere a plain
+// rename replaces it atomically. goos is a parameter so the Windows path can be
+// tested on any OS.
+func replaceBinary(goos, newPath, exe string) error {
+	if goos != "windows" {
+		return os.Rename(newPath, exe)
+	}
+	old := exe + ".old"
+	_ = os.Remove(old) // a leftover from an earlier update; fails silently while still running
+	if err := os.Rename(exe, old); err != nil {
+		return fmt.Errorf("move running binary aside: %w", err)
+	}
+	if err := os.Rename(newPath, exe); err != nil {
+		_ = os.Rename(old, exe) // put the working binary back
+		return err
+	}
+	return nil
+}
+
+// removeLeftoverOld deletes <exe>.old, the previous binary a Windows update
+// moved aside. Best effort and silent: it may still be in use.
+func removeLeftoverOld(goos, exe string) {
+	if goos != "windows" {
+		return
+	}
+	_ = os.Remove(exe + ".old")
 }

@@ -238,6 +238,9 @@ type bannerSession struct {
 
 	pauseUntil time.Time // after a 429/503 no refill is sent before this moment
 
+	lastMu sync.Mutex
+	last   *bannerReport // report of the latest successful refill
+
 	// stale: a file changed while no browser tab was open, so nothing was
 	// filled (a fill can cost a credit, and nobody would see it).
 	staleMu sync.Mutex
@@ -316,5 +319,15 @@ func (s *bannerSession) Refresh(ctx context.Context) error {
 		return err
 	}
 	s.Srv.Swap(res)
+	s.lastMu.Lock()
+	s.last = res.Report
+	s.lastMu.Unlock()
 	return nil
+}
+
+// LastReport is the report of the latest successful refill, nil before one.
+func (s *bannerSession) LastReport() *bannerReport {
+	s.lastMu.Lock()
+	defer s.lastMu.Unlock()
+	return s.last
 }

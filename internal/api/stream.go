@@ -90,7 +90,7 @@ func (c *Client) postStream(ctx context.Context, path string, body []byte, repla
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode == http.StatusUnauthorized && c.authToken == "" {
+	if resp.StatusCode == http.StatusUnauthorized && c.fixedToken() == "" {
 		if !replay {
 			// Renew for the next run; keep this response, unread.
 			if _, rerr := c.RenewAfterReject(ctx, token); rerr != nil {

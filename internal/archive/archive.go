@@ -156,7 +156,7 @@ func Create(srcDir, destPath string) error {
 		if err != nil {
 			return fmt.Errorf("create header for %s: %w", relPath, err)
 		}
-		header.Name = relPath
+		header.Name = filepath.ToSlash(relPath)
 
 		// Write header
 		if err := tarWriter.WriteHeader(header); err != nil {

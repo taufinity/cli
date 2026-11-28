@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
@@ -127,15 +128,7 @@ func runAsUser(cmd *cobra.Command, args []string) error {
 		defer func() {
 			revokeClient := api.New(GetAPIURL())
 			revokeClient.SetAuth(bearerToken)
-			rResp, rErr := revokeClient.DeleteWithAuth(context.Background(),
-				fmt.Sprintf("/api/auth/impersonate-token/%d", result.SessionID))
-			if rErr != nil {
-				fmt.Fprintf(os.Stderr, "[impersonate] warning: auto-revoke failed: %v\n", rErr)
-				return
-			}
-			if rResp.StatusCode == 204 || rResp.StatusCode == 200 {
-				fmt.Fprintf(os.Stderr, "[impersonate] token revoked\n")
-			}
+			revokeImpersonation(context.Background(), revokeClient, result.SessionID, os.Stderr)
 		}()
 	}
 
@@ -152,4 +145,20 @@ func runAsUser(cmd *cobra.Command, args []string) error {
 	exe.Stdin = os.Stdin
 	exe.Env = append(os.Environ(), fmt.Sprintf("TAUFINITY_IMPERSONATION_TOKEN=%s", result.Token))
 	return exe.Run()
+}
+
+// revokeImpersonation revokes the impersonation token of a session. Studio
+// answers 204 (no content) on success, so any 2xx counts: a body-less answer is
+// not an error.
+func revokeImpersonation(ctx context.Context, client *api.Client, sessionID uint, w io.Writer) {
+	resp, err := client.DeleteWithAuth(ctx, fmt.Sprintf("/api/auth/impersonate-token/%d", sessionID))
+	if err != nil {
+		fmt.Fprintf(w, "[impersonate] warning: auto-revoke failed: %v\n", err)
+		return
+	}
+	if !resp.IsSuccess() {
+		fmt.Fprintf(w, "[impersonate] warning: auto-revoke failed: HTTP %d: %s\n", resp.StatusCode, serverErrorText(resp.Body))
+		return
+	}
+	fmt.Fprintf(w, "[impersonate] token revoked\n")
 }

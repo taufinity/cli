@@ -10,15 +10,15 @@ import (
 	"github.com/taufinity/cli/internal/config"
 )
 
-// Cache is the on-disk record of the last GitHub commits-API check.
+// Cache is the on-disk record of the last GitHub releases-API check.
 type Cache struct {
 	// CheckedAt is when we last queried GitHub. Zero value means "never".
 	CheckedAt time.Time `json:"checked_at"`
 
-	// LatestSHA is the SHA returned by GitHub at CheckedAt, or "" if the call
-	// failed (we cache the failure for 24h to avoid hammering on a broken
-	// network).
-	LatestSHA string `json:"latest_sha"`
+	// LatestVersion is the tag_name of the latest release at CheckedAt, or ""
+	// if the call failed (we cache the failure for 24h to avoid hammering on
+	// a broken network).
+	LatestVersion string `json:"latest_version"`
 }
 
 // IsFresh reports whether the cache was written less than maxAge ago.
@@ -41,6 +41,16 @@ func cachePath() string {
 func LoadCache() Cache {
 	data, err := os.ReadFile(cachePath())
 	if err != nil {
+		return Cache{}
+	}
+	// A file written by an older CLI only has latest_sha (the head commit of
+	// main, which says nothing about releases). Treat it as empty so it is
+	// fetched again, and never as "newer".
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return Cache{}
+	}
+	if _, ok := raw["latest_version"]; !ok {
 		return Cache{}
 	}
 	var c Cache

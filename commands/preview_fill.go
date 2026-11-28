@@ -259,7 +259,7 @@ func bannerHTTPErrorText(status int, body []byte) error {
 		}
 		return errors.New(msg)
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return fmt.Errorf("geen toegang (HTTP %d): log in met 'taufinity auth login'", status)
+		return studioAccessError(status, body, GetOrg())
 	}
 	if msg == "" {
 		msg = "onbekende fout"
@@ -442,4 +442,47 @@ func edgeBlockedText(err error) string {
 func edgeBlocked(err error) bool {
 	var nj *jsonresp.NonJSONError
 	return (errors.As(err, &nj) && nj.Firewall) || cfaccess.AsBlocked(err) != nil
+}
+
+// bannerMaxFailedRows is how many failed rows the terminal names before it
+// says "en <k> meer".
+const bannerMaxFailedRows = 5
+
+// bannerFailedRowsText has one line per row the server could not fill, taken
+// from the row errors in its report (file, line, message): at most five, then
+// "en <k> meer". Empty when every row was filled.
+func bannerFailedRowsText(rep *bannerReport) string {
+	if rep == nil {
+		return ""
+	}
+	var lines []string
+	failed := 0
+	for _, r := range rep.Rows {
+		if r.Error == nil {
+			continue
+		}
+		failed++
+		if failed > bannerMaxFailedRows {
+			continue
+		}
+		n := r.Index + 1
+		var lineNo int
+		if _, err := fmt.Sscanf(r.Label, "regel %d", &lineNo); err == nil {
+			n = lineNo
+		}
+		lines = append(lines, fmt.Sprintf("Regel %d kan niet worden gevuld: %s:%d %s", n, r.Error.File, r.Error.Line, r.Error.Message))
+	}
+	if failed > bannerMaxFailedRows {
+		lines = append(lines, fmt.Sprintf("en %d meer", failed-bannerMaxFailedRows))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// bannerRefillMessage is what the terminal says after a refill: the rows that
+// could not be filled, or "Ververst." when all of them were.
+func bannerRefillMessage(rep *bannerReport) string {
+	if t := bannerFailedRowsText(rep); t != "" {
+		return t
+	}
+	return "Ververst."
 }

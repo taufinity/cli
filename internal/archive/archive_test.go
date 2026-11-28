@@ -58,7 +58,7 @@ func TestCreate_HardcodedIgnores(t *testing.T) {
 	createFile(t, tmpDir, ".env.local", "SECRET=bad")
 	createFile(t, tmpDir, "secrets.yaml", "password: bad")
 	createFile(t, tmpDir, "credentials.json", "{}")
-	createFile(t, tmpDir, "private.key", "-----BEGIN RSA PRIVATE KEY-----")
+	createFile(t, tmpDir, "private.key", "-----BEGIN RSA PRIVATE KEY-----") // gitleaks:allow (fake header: the test checks key files are excluded)
 	createFile(t, tmpDir, "cert.pem", "-----BEGIN CERTIFICATE-----")
 
 	archivePath := filepath.Join(t.TempDir(), "test.tar.gz")
@@ -210,4 +210,32 @@ func containsPrefix(slice []string, prefix string) bool {
 		}
 	}
 	return false
+}
+
+func TestCreateTarGz_EntryNamesUseSlashes(t *testing.T) {
+	t.Run("nested_file", func(t *testing.T) {
+		src := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(src, "a", "b"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(src, "a", "b", "file.txt"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		dest := filepath.Join(t.TempDir(), "out.tar.gz")
+		if err := Create(src, dest); err != nil {
+			t.Fatal(err)
+		}
+		files, err := listTarGz(dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !contains(files, "a/b/file.txt") {
+			t.Errorf("want entry a/b/file.txt, got %v", files)
+		}
+		for _, f := range files {
+			if strings.Contains(f, `\`) {
+				t.Errorf("backslash in entry name %q", f)
+			}
+		}
+	})
 }

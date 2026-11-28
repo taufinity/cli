@@ -452,6 +452,11 @@ func runAuthLogin(cmd *cobra.Command, args []string) error {
 				} else {
 					Print("Logged in as: %s\n", status.Email)
 				}
+				if !IsQuiet() {
+					if orgs, _, oerr := fetchOrgs(context.Background(), client); oerr == nil {
+						reportLoginOrg(os.Stdout, orgs, status.OrganizationName)
+					}
+				}
 				return nil
 
 			case "denied":

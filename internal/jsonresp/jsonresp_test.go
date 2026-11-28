@@ -47,3 +47,14 @@ func TestJSONAndEmptyPassThrough(t *testing.T) {
 		}
 	}
 }
+
+func TestCheck_BodylessSuccessIsNotAnError(t *testing.T) {
+	for _, status := range []int{204, 205} {
+		if err := Check("https://x/api/y", status, "text/html; charset=utf-8", nil); err != nil {
+			t.Errorf("HTTP %d without a body: %v", status, err)
+		}
+	}
+	if err := Check("https://x/api/y", 200, "text/html", []byte("<html></html>")); err == nil {
+		t.Error("an html page with HTTP 200 must still be reported")
+	}
+}
