@@ -220,8 +220,6 @@ func TestRunner_WaitTimeout(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		<-block
 	}))
-	defer srv.Close()
-	defer close(block)
 
 	r := &Runner{
 		APIURL:     srv.URL,
@@ -229,6 +227,16 @@ func TestRunner_WaitTimeout(t *testing.T) {
 		Timeout:    5 * time.Second,
 	}
 	r.Start(context.Background())
+	// Let the check finish before the temp home is removed: it writes the cache
+	// there once the server answers, and on Windows a write during the removal
+	// fails the cleanup ("directory is not empty"). Registered after
+	// withTempHome, so it runs first. The server closes last, because Close
+	// waits for the blocked handler.
+	t.Cleanup(func() {
+		close(block)
+		r.Wait(5 * time.Second)
+		srv.Close()
+	})
 
 	start := time.Now()
 	r.Wait(50 * time.Millisecond)
