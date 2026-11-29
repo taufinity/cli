@@ -235,9 +235,12 @@ func TestCLIBinary_DegradedModeLogsAuthError(t *testing.T) {
 func filteredEnv() []string {
 	var env []string
 	for _, e := range os.Environ() {
-		if strings.HasPrefix(e, "HOME=") || strings.HasPrefix(e, "USERPROFILE=") ||
-			strings.HasPrefix(e, "APPDATA=") || strings.HasPrefix(e, "LOCALAPPDATA=") ||
-			strings.HasPrefix(e, "TAUFINITY_") {
+		name, _, _ := strings.Cut(e, "=")
+		switch name {
+		case "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA":
+			continue
+		}
+		if strings.HasPrefix(e, "TAUFINITY_") {
 			continue
 		}
 		env = append(env, e)

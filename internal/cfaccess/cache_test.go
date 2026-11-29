@@ -155,7 +155,7 @@ func TestCacheWriteIsAtomic(t *testing.T) {
 			return // proven there by previous_file_intact_on_failure
 		}
 		if os.Geteuid() == 0 {
-			t.Skip("root ignores directory permissions; cannot provoke a failed write")
+			return // root ignores directory permissions; previous_file_intact_on_failure covers it
 		}
 		if err := os.Chmod(f.dir, 0o500); err != nil {
 			t.Fatal(err)

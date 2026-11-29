@@ -133,7 +133,7 @@ func (c *Credentials) Save() error {
 		return fmt.Errorf("marshal credentials: %w", err)
 	}
 
-	// Temp file in the SAME directory so os.Rename is a same-filesystem atomic
+	// Temp file in the SAME directory so the rename is a same-filesystem atomic
 	// move (cross-device renames fail). Pattern keeps the 0600-only intent.
 	tmp, err := os.CreateTemp(dir, "credentials-*.json.tmp")
 	if err != nil {
