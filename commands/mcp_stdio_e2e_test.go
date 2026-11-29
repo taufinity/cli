@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/taufinity/cli/internal/auth"
+	"github.com/taufinity/cli/internal/testhome"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -120,7 +121,7 @@ func TestCLIBinary_StudioLogCreated(t *testing.T) {
 	})
 
 	cmd := exec.CommandContext(ctx, binary, "mcp", "stdio")
-	cmd.Env = append(filteredEnv(), "HOME="+home)
+	cmd.Env = append(filteredEnv(), testhome.Env(home)...)
 	cmd.Stdin = bytes.NewReader(append(frame, '\n')) // one frame then EOF
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -169,7 +170,7 @@ func TestCLIBinary_LogContainsRequest(t *testing.T) {
 	}
 
 	cmd := exec.CommandContext(ctx, binary, "--debug", "mcp", "stdio")
-	cmd.Env = append(filteredEnv(), "HOME="+home)
+	cmd.Env = append(filteredEnv(), testhome.Env(home)...)
 	cmd.Stdin = &input
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
@@ -211,7 +212,7 @@ func TestCLIBinary_DegradedModeLogsAuthError(t *testing.T) {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, binary, "mcp", "stdio")
-	cmd.Env = append(filteredEnv(), "HOME="+home)
+	cmd.Env = append(filteredEnv(), testhome.Env(home)...)
 	cmd.Stdin = bytes.NewReader(nil) // immediate EOF
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -229,12 +230,13 @@ func TestCLIBinary_DegradedModeLogsAuthError(t *testing.T) {
 	}
 }
 
-// filteredEnv returns os.Environ() with HOME and TAUFINITY_* vars stripped so
+// filteredEnv returns os.Environ() with the home variables and TAUFINITY_* vars stripped so
 // the subprocess picks up only what the test explicitly provides.
 func filteredEnv() []string {
 	var env []string
 	for _, e := range os.Environ() {
-		if strings.HasPrefix(e, "HOME=") ||
+		if strings.HasPrefix(e, "HOME=") || strings.HasPrefix(e, "USERPROFILE=") ||
+			strings.HasPrefix(e, "APPDATA=") || strings.HasPrefix(e, "LOCALAPPDATA=") ||
 			strings.HasPrefix(e, "TAUFINITY_") {
 			continue
 		}

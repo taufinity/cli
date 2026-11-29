@@ -521,7 +521,12 @@ func inlineHash(html []byte, tag string) string {
 	if end < 0 {
 		return "'none'"
 	}
-	sum := sha256.Sum256(html[start : start+end])
+	// A browser hashes the script text after HTML input preprocessing, which
+	// turns CRLF and a lone CR into LF. A Windows checkout gets CRLF in the
+	// embedded page, so normalise before hashing or the CSP hash never matches.
+	text := bytes.ReplaceAll(html[start:start+end], []byte("\r\n"), []byte("\n"))
+	text = bytes.ReplaceAll(text, []byte("\r"), []byte("\n"))
+	sum := sha256.Sum256(text)
 	return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 }
 

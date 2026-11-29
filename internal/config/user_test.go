@@ -1,6 +1,7 @@
 package config
 
 import (
+	"github.com/taufinity/cli/internal/testhome"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,9 +10,7 @@ import (
 func TestUserConfig_SaveAndLoad(t *testing.T) {
 	// Use temp directory for test
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	// Create config
 	cfg := &UserConfig{
@@ -47,9 +46,7 @@ func TestUserConfig_SaveAndLoad(t *testing.T) {
 
 func TestUserConfig_Set(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	// Set a value
 	if err := Set("site", "new_site_nl"); err != nil {
@@ -72,7 +69,7 @@ func TestUserConfig_Set(t *testing.T) {
 // happened to land on.
 func TestUserConfig_Org(t *testing.T) {
 	tmpDir := t.TempDir()
-	t.Setenv("HOME", tmpDir)
+	testhome.Set(t, tmpDir)
 
 	if err := Set("org", "12"); err != nil {
 		t.Fatalf("Set(org) failed: %v", err)
@@ -105,9 +102,7 @@ func TestUserConfig_Org(t *testing.T) {
 
 func TestUserConfig_Get(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	// Set values
 	cfg := &UserConfig{
@@ -141,9 +136,7 @@ func TestUserConfig_Get(t *testing.T) {
 
 func TestUserConfig_GetUnknownKey(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	_, err := Get("unknown_key")
 	if err == nil {
@@ -153,9 +146,7 @@ func TestUserConfig_GetUnknownKey(t *testing.T) {
 
 func TestUserConfig_List(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	cfg := &UserConfig{
 		Site:   "test_site",
@@ -180,7 +171,7 @@ func TestUserConfig_List(t *testing.T) {
 
 func TestUserConfig_UpdateCheck(t *testing.T) {
 	tmpDir := t.TempDir()
-	t.Setenv("HOME", tmpDir)
+	testhome.Set(t, tmpDir)
 
 	// Empty is allowed (default-on).
 	if err := Set("update_check", ""); err != nil {
@@ -230,9 +221,7 @@ func TestUserConfig_UpdateCheck(t *testing.T) {
 
 func TestDir(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	dir := Dir()
 	expected := filepath.Join(tmpDir, ".config", "taufinity")

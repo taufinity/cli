@@ -3,6 +3,7 @@ package commands
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/taufinity/cli/internal/testhome"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,7 +62,7 @@ func resetGlobals(t *testing.T) {
 func TestMCPInstall_PrintsJSONBlockWithBearer(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	seedCredentials(t, "test-bearer-xyz")
 
 	var stdout bytes.Buffer
@@ -104,7 +105,7 @@ func TestMCPInstall_PrintsJSONBlockWithBearer(t *testing.T) {
 func TestMCPInstall_WritesStdioEntryByDefaultForClaudeDesktop(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	seedCredentials(t, "writes-test-token")
 	t.Setenv("TAUFINITY_BINARY_PATH", "/opt/taufinity/bin/taufinity")
 
@@ -159,7 +160,7 @@ func TestMCPInstall_WritesStdioEntryByDefaultForClaudeDesktop(t *testing.T) {
 func TestMCPInstall_ClaudeCodeDefaultsToStdioWithConfigOrg(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	t.Setenv("TAUFINITY_ORG", "")
 	seedCredentials(t, "never-embed-me")
 	t.Setenv("TAUFINITY_BINARY_PATH", "/opt/taufinity/bin/taufinity")
@@ -226,7 +227,7 @@ func TestResolveTransport_Defaults(t *testing.T) {
 func TestMCPInstall_HTTPTransportOverrideEmbedsBearer(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	seedCredentials(t, "writes-test-token-http")
 
 	cfgDir := t.TempDir()
@@ -257,7 +258,7 @@ func TestMCPInstall_HTTPTransportOverrideEmbedsBearer(t *testing.T) {
 func TestMCPInstall_StdioOmitsOrgWhenUnset(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	seedCredentials(t, "tok")
 	t.Setenv("TAUFINITY_BINARY_PATH", "/usr/bin/taufinity")
 	t.Setenv("TAUFINITY_ORG", "")
@@ -293,7 +294,7 @@ func TestMCPInstall_StdioOmitsOrgWhenUnset(t *testing.T) {
 func TestMCPInstall_StdioEmbedsLocalhostAPIURL(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	// Credentials are per host: seed them for the localhost API this test targets.
 	auth.UseAPIURL("http://localhost:8090")
 	seedCredentials(t, "tok")
@@ -331,7 +332,7 @@ func TestMCPInstall_StdioEmbedsLocalhostAPIURL(t *testing.T) {
 func TestMCPInstall_ForceReplacesLegacyHTTPEntryWithStdio(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	seedCredentials(t, "tok-upgrade")
 	t.Setenv("TAUFINITY_BINARY_PATH", "/usr/local/bin/taufinity")
 
@@ -374,7 +375,7 @@ func TestMCPInstall_ForceReplacesLegacyHTTPEntryWithStdio(t *testing.T) {
 func TestMCPInstall_RefusalHintsLegacyHTTPShape(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	seedCredentials(t, "tok")
 	t.Setenv("TAUFINITY_BINARY_PATH", "/usr/bin/taufinity")
 
@@ -406,7 +407,7 @@ func TestMCPInstall_RefusalHintsLegacyHTTPShape(t *testing.T) {
 func TestMCPInstall_RejectsBogusOrgInStdio(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	seedCredentials(t, "tok")
 	t.Setenv("TAUFINITY_BINARY_PATH", "/usr/bin/taufinity")
 	t.Setenv("TAUFINITY_DESKTOP_CONFIG", filepath.Join(t.TempDir(), "x.json"))
@@ -428,7 +429,7 @@ func TestMCPInstall_RejectsBogusOrgInStdio(t *testing.T) {
 func TestMCPInstall_TransportAutoMatchesDefault(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	seedCredentials(t, "tok")
 	t.Setenv("TAUFINITY_BINARY_PATH", "/usr/bin/taufinity")
 
@@ -455,7 +456,7 @@ func TestMCPInstall_TransportAutoMatchesDefault(t *testing.T) {
 func TestMCPInstall_InvalidTransport_IsRejected(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	seedCredentials(t, "tok")
 
 	rootCmd.SetArgs([]string{
@@ -474,7 +475,7 @@ func TestMCPInstall_InvalidTransport_IsRejected(t *testing.T) {
 func TestMCPInstall_PrintRejectsExplicitStdioTransport(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	seedCredentials(t, "tok")
 
 	rootCmd.SetArgs([]string{
@@ -498,7 +499,7 @@ func TestMCPInstall_PrintRejectsExplicitStdioTransport(t *testing.T) {
 func TestMCPPrint_DoesNotLeakClientFlagIntoSubsequentInstall(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	seedCredentials(t, "tok-print-leak")
 
 	var stdout bytes.Buffer
@@ -532,7 +533,7 @@ func TestIsTempPath_Boundary(t *testing.T) {
 
 func TestMCPInstall_RefusesWhenNotLoggedIn(t *testing.T) {
 	resetGlobals(t)
-	t.Setenv("HOME", t.TempDir()) // no credentials.json
+	testhome.Set(t, t.TempDir()) // no credentials.json
 
 	cfgDir := t.TempDir()
 	t.Setenv("TAUFINITY_DESKTOP_CONFIG", filepath.Join(cfgDir, "x.json"))
@@ -602,7 +603,7 @@ func TestMCPUninstall_MissingFileNoError(t *testing.T) {
 func TestMCPInstall_RefusesOverwriteWithoutForce(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	seedCredentials(t, "tok")
 	t.Setenv("TAUFINITY_BINARY_PATH", "/usr/bin/taufinity")
 
@@ -628,7 +629,7 @@ func TestMCPInstall_RefusesOverwriteWithoutForce(t *testing.T) {
 
 func TestMCPInstall_ClaudeDesktopNotesSwitchedOffToolsWithoutTouchingThem(t *testing.T) {
 	resetGlobals(t)
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	seedCredentials(t, "toggles-note-token")
 	t.Setenv("TAUFINITY_BINARY_PATH", "/opt/taufinity/bin/taufinity")
 
@@ -663,7 +664,7 @@ func TestMCPInstall_ClaudeDesktopNotesSwitchedOffToolsWithoutTouchingThem(t *tes
 
 func TestMCPInstall_NoteIgnoresWriteToolsLeftOff(t *testing.T) {
 	resetGlobals(t)
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	seedCredentials(t, "toggles-filter-token")
 	t.Setenv("TAUFINITY_BINARY_PATH", "/opt/taufinity/bin/taufinity")
 

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"github.com/taufinity/cli/internal/testhome"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -110,7 +111,7 @@ func TestDeviceCodeFlowCarriesStagingToken(t *testing.T) {
 // Refresh and revoke used to skip the CF-Access headers entirely, so a staging
 // session could never renew. They go through the same transport now.
 func TestRefreshAndRevokeCarryStagingToken(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	capt, _ := withFakeStaging(t, jsonOK(`{"access_token":"new-a","refresh_token":"new-r","expires_at":"`+time.Now().Add(time.Hour).Format(time.RFC3339)+`"}`))
 	creds := &auth.Credentials{AccessToken: "old", RefreshToken: "r1", AccessTokenExpiresAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(-time.Minute)}
 	creds.BindTo("https://" + cfaccess.StagingHost) // logins are per server (#60)
@@ -195,7 +196,7 @@ func TestHTMLFromJSONEndpointIsNonJSONError(t *testing.T) {
 
 // A file download may legitimately be HTML; GetRawWithAuth returns it as-is.
 func TestRawDownloadKeepsHTML(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	withFakeStaging(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = w.Write([]byte("<html>rendered</html>"))

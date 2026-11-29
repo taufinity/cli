@@ -3,6 +3,7 @@ package auth
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/taufinity/cli/internal/fsutil"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -159,7 +160,7 @@ func (c *Credentials) Save() error {
 	}
 
 	// Atomic replace of the target.
-	if err := os.Rename(tmpName, target); err != nil {
+	if err := fsutil.ReplaceFile(tmpName, target); err != nil {
 		return fmt.Errorf("write credentials: %w", err)
 	}
 	c.path = target

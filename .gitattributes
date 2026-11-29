@@ -1,0 +1,4 @@
+# go:embed files and Go sources are checked out with LF on every platform,
+# so a Windows build embeds the same bytes as a release build.
+commands/*.html text eol=lf
+*.go text eol=lf

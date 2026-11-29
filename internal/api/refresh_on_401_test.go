@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/taufinity/cli/internal/testhome"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -106,7 +107,7 @@ func stored(t *testing.T, url string) *auth.Credentials {
 
 func isolatedHome(t *testing.T) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	t.Setenv("CF_ACCESS_CLIENT_ID", "")
 	t.Setenv("CF_ACCESS_CLIENT_SECRET", "")
 }

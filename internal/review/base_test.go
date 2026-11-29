@@ -2,6 +2,7 @@ package review
 
 import (
 	"context"
+	"github.com/taufinity/cli/internal/testhome"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,7 +28,7 @@ func gitRun(t *testing.T, dir string, args ...string) string {
 // newRepo makes a repository on branch main with one commit (README.md).
 func newRepo(t *testing.T) string {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	dir := filepath.Join(t.TempDir(), "proj")
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)

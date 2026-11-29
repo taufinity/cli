@@ -3,6 +3,7 @@ package cfaccess
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/taufinity/cli/internal/fsutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,9 @@ import (
 //
 // It is dropped and re-read from gcloud when Access refuses the cached token,
 // so a rotated token heals itself on the next request.
+
+// replaceFile is a variable so a test can make the final rename fail.
+var replaceFile = fsutil.ReplaceFile
 
 type cacheEntry struct {
 	Host         string    `json:"host"`
@@ -87,7 +91,7 @@ func (r *Resolver) writeCache(host string, tok Token) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close temp cache: %w", err)
 	}
-	if err := os.Rename(tmpName, cacheFile(dir, host)); err != nil {
+	if err := replaceFile(tmpName, cacheFile(dir, host)); err != nil {
 		return fmt.Errorf("write cache: %w", err)
 	}
 	return nil

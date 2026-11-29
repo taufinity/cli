@@ -3,6 +3,7 @@ package updatecheck
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/taufinity/cli/internal/fsutil"
 	"os"
 	"path/filepath"
 	"time"
@@ -81,7 +82,7 @@ func SaveCache(c Cache) error {
 		return fmt.Errorf("write tmp cache: %w", err)
 	}
 
-	if err := os.Rename(tmpPath, finalPath); err != nil {
+	if err := fsutil.ReplaceFile(tmpPath, finalPath); err != nil {
 		// Best effort cleanup; don't mask the rename error with this.
 		_ = os.Remove(tmpPath)
 		return fmt.Errorf("rename cache: %w", err)

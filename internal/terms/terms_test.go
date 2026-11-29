@@ -2,6 +2,7 @@ package terms
 
 import (
 	"bytes"
+	"github.com/taufinity/cli/internal/testhome"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,7 +13,7 @@ func TestShowOnce(t *testing.T) {
 	tmp := t.TempDir()
 	flag := filepath.Join(tmp, ".config", "taufinity", "privacy_accepted")
 
-	t.Setenv("HOME", tmp)
+	testhome.Set(t, tmp)
 
 	var buf bytes.Buffer
 
@@ -35,7 +36,7 @@ func TestShowOnce(t *testing.T) {
 
 func TestShowOnceOptOut(t *testing.T) {
 	t.Setenv(EnvNoTelemetry, "1")
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 
 	var buf bytes.Buffer
 	ShowOnce(&buf)

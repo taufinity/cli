@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"github.com/taufinity/cli/internal/testhome"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -10,7 +11,7 @@ import (
 )
 
 func TestCredentialsPathFor(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	for url, want := range map[string]string{
 		"":                                    "credentials.json",
 		"https://studio.taufinity.io":         "credentials.json",
@@ -30,7 +31,7 @@ func TestCredentialsPathFor(t *testing.T) {
 // login replaced the production session, and a staging process deleting
 // "its" rejected session deleted production's.
 func TestStagingCredentialsNeverTouchProduction(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	t.Cleanup(func() { UseAPIURL("") })
 
 	UseAPIURL("https://studio.taufinity.io")
@@ -61,7 +62,7 @@ func TestStagingCredentialsNeverTouchProduction(t *testing.T) {
 }
 
 func TestLoadedCredentialsSaveBackToTheirOwnFile(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	t.Cleanup(func() { UseAPIURL("") })
 	c := &Credentials{AccessToken: "a", ExpiresAt: time.Now().Add(time.Hour)}
 	c.BindTo("https://staging-studio.taufinity.io")

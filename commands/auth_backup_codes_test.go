@@ -2,6 +2,7 @@ package commands
 
 import (
 	"encoding/json"
+	"github.com/taufinity/cli/internal/testhome"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -16,7 +17,7 @@ import (
 // logged-in user without touching anything real.
 func isolateCredentials(t *testing.T) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	creds := &auth.Credentials{
 		AccessToken:          "test-access-token",
 		RefreshToken:         "test-refresh-token",
@@ -111,7 +112,7 @@ func TestRunAuthBackupCodesStatus_PrintsRemainingAndTotal(t *testing.T) {
 }
 
 func TestRunAuthBackupCodesStatus_RequiresCredentials(t *testing.T) {
-	t.Setenv("HOME", t.TempDir()) // no credentials.json written
+	testhome.Set(t, t.TempDir()) // no credentials.json written
 
 	if err := runAuthBackupCodesStatus(authBackupCodesStatusCmd, nil); err == nil {
 		t.Error("expected an error when not authenticated")

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,15 @@ const (
 	bannerLockName   = ".taufinity-lock"
 	bannerStaleAfter = 24 * time.Hour
 )
+
+// tempEnvVar names the environment variable that sets the temp folder on the
+// given system: os.TempDir reads TMP (and TEMP) on Windows, TMPDIR elsewhere.
+func tempEnvVar(goos string) string {
+	if goos == "windows" {
+		return "TMP"
+	}
+	return "TMPDIR"
+}
 
 // newBannerTempDir makes a temp folder for one fill and writes a lock file with
 // this process's id, so a later start can tell it is in use.
@@ -71,7 +81,7 @@ func checkTempOutsideTemplate(dir string) error {
 	}
 	tmp, dir = filepath.Clean(tmp), filepath.Clean(dir)
 	if tmp == dir || strings.HasPrefix(tmp, dir+string(os.PathSeparator)) {
-		return fmt.Errorf("de tijdelijke map (%s) ligt in de sjabloonmap (%s); dat zou eindeloos verversen. Zet TMPDIR op een map buiten het sjabloon", tmp, dir)
+		return fmt.Errorf("de tijdelijke map (%s) ligt in de sjabloonmap (%s); dat zou eindeloos verversen. Zet %s op een map buiten het sjabloon", tmp, dir, tempEnvVar(runtime.GOOS))
 	}
 	return nil
 }

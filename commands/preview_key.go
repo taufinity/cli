@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/taufinity/cli/internal/fsutil"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -159,7 +160,7 @@ func publishBannerKey(path string, doc bannerKeyDoc) (created bool, err error) {
 		if _, statErr := os.Stat(path); statErr == nil {
 			return false, nil
 		}
-		if rerr := os.Rename(tmp, path); rerr != nil {
+		if rerr := fsutil.ReplaceFile(tmp, path); rerr != nil {
 			return false, rerr
 		}
 	}
@@ -173,7 +174,7 @@ func replaceBannerKey(path string, doc bannerKeyDoc) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := fsutil.ReplaceFile(tmp, path); err != nil {
 		os.Remove(tmp)
 		return err
 	}
