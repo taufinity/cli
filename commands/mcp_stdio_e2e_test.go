@@ -4,19 +4,34 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"github.com/taufinity/cli/internal/auth"
-	"github.com/taufinity/cli/internal/testhome"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/taufinity/cli/internal/auth"
+	"github.com/taufinity/cli/internal/testhome"
 )
+
+// runBinary runs a built CLI to completion. A non-zero exit is expected (stdin
+// ends after one frame) and ignored, but a process that never started is a
+// test failure: before this, a missing .exe on Windows went unnoticed and the
+// tests failed later with a misleading "studio.log missing".
+func runBinary(t *testing.T, cmd *exec.Cmd) {
+	t.Helper()
+	var exitErr *exec.ExitError
+	if err := cmd.Run(); err != nil && !errors.As(err, &exitErr) {
+		t.Fatalf("could not run %s: %v", cmd.Path, err)
+	}
+}
 
 // buildTestBinary compiles the taufinity binary into a temp directory and
 // returns the path. Skips the test if the build fails (e.g. no Go toolchain).
@@ -24,6 +39,11 @@ func buildTestBinary(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	out := filepath.Join(dir, "taufinity")
+	if runtime.GOOS == "windows" {
+		// go build -o does not add .exe, and Windows only starts files whose
+		// extension is in PATHEXT.
+		out += ".exe"
+	}
 	cmd := exec.Command("go", "build", "-o", out, "./cmd/taufinity")
 	cmd.Dir = filepath.Join(rootDir(t), ".")
 	if output, err := cmd.CombinedOutput(); err != nil {
@@ -127,7 +147,7 @@ func TestCLIBinary_StudioLogCreated(t *testing.T) {
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
-	_ = cmd.Run() // exits after stdin EOF; ignore exit code
+	runBinary(t, cmd) // exits after stdin EOF; the exit code is ignored
 
 	data, err := os.ReadFile(logPath)
 	if err != nil {
@@ -174,7 +194,7 @@ func TestCLIBinary_LogContainsRequest(t *testing.T) {
 	cmd.Stdin = &input
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
-	_ = cmd.Run()
+	runBinary(t, cmd)
 
 	bodies := getBodies()
 	if len(bodies) == 0 {
@@ -217,7 +237,7 @@ func TestCLIBinary_DegradedModeLogsAuthError(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	_ = cmd.Run()
+	runBinary(t, cmd)
 
 	logPath := filepath.Join(cfgDir, "studio.log")
 	data, err := os.ReadFile(logPath)

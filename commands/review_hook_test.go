@@ -185,7 +185,9 @@ func TestHookReviewsWhatIsPushed(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "calls")
 	// The stand-in drains its stdin like a program that reads it would: if the
 	// hook let it inherit the ref lines, the later refs would never be seen.
-	fake := "#!/bin/sh\necho \"$@\" >> " + log + "\ncat >/dev/null\nexit ${FAKE_EXIT:-0}\n"
+	// The log path goes into a shell script: forward slashes and single quotes,
+	// or sh reads a Windows path's backslashes as escapes and writes elsewhere.
+	fake := "#!/bin/sh\necho \"$@\" >> '" + filepath.ToSlash(log) + "'\ncat >/dev/null\nexit ${FAKE_EXIT:-0}\n"
 	if err := os.WriteFile(filepath.Join(bin, "taufinity"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}

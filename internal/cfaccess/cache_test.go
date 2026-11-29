@@ -199,6 +199,7 @@ func TestCacheWriteIsAtomic(t *testing.T) {
 }
 
 func TestLooseCachePermsAreNotTrusted(t *testing.T) {
+	setModeBitsMeanAccess(t, true)
 	f := newCacheFixture(t)
 	f.seedCache(t, cachedID, cachedSecret)
 	if err := os.Chmod(f.res.CachePath(StagingHost), 0o644); err != nil {
@@ -207,6 +208,38 @@ func TestLooseCachePermsAreNotTrusted(t *testing.T) {
 	if _, src := f.res.For(StagingHost); src != SourceGcloud {
 		t.Fatalf("a world-readable cache was used (source %v); it must be re-read from gcloud", src)
 	}
+}
+
+// On Windows the mode bits say nothing about access (Go reports 0666 for any
+// writable file), so they must not make the cache unusable there.
+func TestCacheModeIgnoredWhereModeBitsMeanNothing(t *testing.T) {
+	t.Run("windows_default", func(t *testing.T) {
+		if got, want := modeBitsMeanAccess, runtime.GOOS != "windows"; got != want {
+			t.Fatalf("modeBitsMeanAccess = %v on %s, want %v", got, runtime.GOOS, want)
+		}
+	})
+	t.Run("cache_used_despite_reported_0666", func(t *testing.T) {
+		setModeBitsMeanAccess(t, false)
+		f := newCacheFixture(t)
+		f.seedCache(t, cachedID, cachedSecret)
+		if err := os.Chmod(f.res.CachePath(StagingHost), 0o666); err != nil {
+			t.Fatal(err)
+		}
+		tok, src := f.res.For(StagingHost)
+		if src != SourceCache || tok.ID != cachedID {
+			t.Fatalf("source = %v, want the cache", src)
+		}
+		if n := f.fetches.Load(); n != 0 {
+			t.Fatalf("gcloud fetches = %d, want 0", n)
+		}
+	})
+}
+
+func setModeBitsMeanAccess(t *testing.T, v bool) {
+	t.Helper()
+	old := modeBitsMeanAccess
+	modeBitsMeanAccess = v
+	t.Cleanup(func() { modeBitsMeanAccess = old })
 }
 
 func TestUnknownHostsNeverReadCacheOrCallGcloud(t *testing.T) {

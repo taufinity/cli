@@ -3,11 +3,13 @@ package cfaccess
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/taufinity/cli/internal/fsutil"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
+
+	"github.com/taufinity/cli/internal/fsutil"
 )
 
 // The cache keeps the service token read from gcloud on disk, next to
@@ -20,6 +22,14 @@ import (
 
 // replaceFile is a variable so a test can make the final rename fail.
 var replaceFile = fsutil.ReplaceFile
+
+// modeBitsMeanAccess says whether a file's Unix mode bits describe who can
+// read it. On Windows they do not: Go reports every writable file as 0666
+// whatever its ACL says (a file under the user's profile is private to that
+// user by default), so judging the cache by its mode would drop it on every
+// read and fetch the token from gcloud each time. A variable so a test can
+// check both behaviours on any system.
+var modeBitsMeanAccess = runtime.GOOS != "windows"
 
 type cacheEntry struct {
 	Host         string    `json:"host"`
@@ -43,7 +53,7 @@ func (r *Resolver) readCache(host string) (Token, bool) {
 	}
 	// A cache readable by others is not trusted: someone loosened it, or it
 	// is not ours. Drop it and read the token afresh.
-	if info.Mode().Perm()&0o077 != 0 {
+	if modeBitsMeanAccess && info.Mode().Perm()&0o077 != 0 {
 		_ = os.Remove(path)
 		return Token{}, false
 	}
