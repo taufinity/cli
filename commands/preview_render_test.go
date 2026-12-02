@@ -49,6 +49,7 @@ type fakeRenderStudio struct {
 	renderStatus  int
 	renderBody    string
 	renderStatus2 string // "status" in the 200 answer, default succeeded
+	noDownload    bool   // leave download_url out of the 200 answer
 	notes         string
 	hold          chan struct{} // render waits for this to be closed
 	entered       chan struct{} // signalled when a render arrives
@@ -130,7 +131,10 @@ func (f *fakeRenderStudio) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		format, _ := body["format"].(string)
 		resp := map[string]any{"job_id": "job1", "trace_id": "tr1", "format": format, "status": status, "notes": notes, "bytes": 12345}
-		if status == "succeeded" {
+		// As Studio answers (api/handlers/creatives/render.go responseFor): a download_url on
+		// every finished render, also one that did not reach its target. noDownload leaves it
+		// out, for an answer without a file.
+		if !f.noDownload {
 			resp["download_url"] = "/api/creatives/tpl_abc/job1/file"
 		}
 		_ = json.NewEncoder(w).Encode(resp)
@@ -289,11 +293,23 @@ func TestPreviewRenderRequest(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 	})
-	t.Run("not_achieved_reported", func(t *testing.T) {
+	// DSlab feedback, 1 December: a render that did not reach its target showed nothing, so
+	// there was no way to see what was wrong with it. Studio hands back the file it made; it is
+	// shown next to the "niet gehaald" and its notes.
+	t.Run("not_achieved_reported_and_shown", func(t *testing.T) {
 		fs := newFakeRenderStudio(t)
 		fs.renderStatus2, fs.notes = "not_achieved", "logo te klein"
+		out := filepath.Join(t.TempDir(), "r.png")
+		res, err := fs.renderer(templateDir(t, nil)).Render(ctx, renderReport(), 0, "png", out)
+		if err != nil || res.Status != "not_achieved" || res.Notes != "logo te klein" || res.File != out || fs.downloads != 1 {
+			t.Fatalf("res=%+v err=%v downloads=%d", res, err, fs.downloads)
+		}
+	})
+	t.Run("not_achieved_without_file", func(t *testing.T) {
+		fs := newFakeRenderStudio(t)
+		fs.renderStatus2, fs.notes, fs.noDownload = "not_achieved", "geen frame", true
 		res, err := fs.renderer(templateDir(t, nil)).Render(ctx, renderReport(), 0, "png", filepath.Join(t.TempDir(), "r.png"))
-		if err != nil || res.Status != "not_achieved" || res.Notes != "logo te klein" || res.File != "" || fs.downloads != 0 {
+		if err != nil || res.Status != "not_achieved" || res.File != "" || fs.downloads != 0 {
 			t.Fatalf("res=%+v err=%v downloads=%d", res, err, fs.downloads)
 		}
 	})
