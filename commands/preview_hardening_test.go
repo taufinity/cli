@@ -476,3 +476,67 @@ func TestBannerPreviewTempHygiene(t *testing.T) {
 		}
 	})
 }
+
+// DSlab feedback, 1 December: saving a file did not refresh the preview, a browser reload
+// did not either, and renaming a file did. That is a folder whose writes the OS does not
+// report to the watcher (a synced or mounted folder, for one) while creates and renames get
+// through. The folder is now also compared every Poll, so an edit is seen either way.
+func TestBannerPreviewWatchPolls(t *testing.T) {
+	start := func(t *testing.T, dir string, opts watchOptions) *atomic.Int32 {
+		t.Helper()
+		var calls atomic.Int32
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		if opts.Warn == nil {
+			opts.Warn = func(string) {}
+		}
+		go func() { watchBannerWith(ctx, dir, "", 50*time.Millisecond, func() { calls.Add(1) }, opts); close(done) }()
+		t.Cleanup(func() { cancel(); <-done })
+		time.Sleep(200 * time.Millisecond)
+		return &calls
+	}
+	edit := func(t *testing.T, path, body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// The same size and, on a coarse clock, the same second: only the time tells. Set it apart.
+		later := time.Now().Add(2 * time.Second)
+		if err := os.Chtimes(path, later, later); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor := func(calls *atomic.Int32, want int32) int32 {
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) && calls.Load() < want {
+			time.Sleep(20 * time.Millisecond)
+		}
+		time.Sleep(400 * time.Millisecond) // and nothing more after it
+		return calls.Load()
+	}
+
+	t.Run("edit_seen_without_events", func(t *testing.T) {
+		dir := templateDir(t, map[string]string{"index.html": "<p>a</p>"})
+		calls := start(t, dir, watchOptions{DropEvents: true, Poll: 100 * time.Millisecond})
+		edit(t, filepath.Join(dir, "index.html"), "<p>b</p>")
+		if got := waitFor(calls, 1); got != 1 {
+			t.Fatalf("refreshes after an edit the OS did not report: %d, want 1", got)
+		}
+	})
+	t.Run("ignored_file_not_seen", func(t *testing.T) {
+		dir := templateDir(t, map[string]string{"index.html": "<p>a</p>", ".gitignore": "notes.txt\n", "notes.txt": "x"})
+		calls := start(t, dir, watchOptions{DropEvents: true, Poll: 100 * time.Millisecond})
+		edit(t, filepath.Join(dir, "notes.txt"), "y")
+		if got := waitFor(calls, 1); got != 0 {
+			t.Fatalf("an ignored file refreshed the preview %d times", got)
+		}
+	})
+	t.Run("one_refresh_per_save_with_events", func(t *testing.T) {
+		dir := templateDir(t, map[string]string{"index.html": "<p>a</p>"})
+		calls := start(t, dir, watchOptions{Poll: 100 * time.Millisecond})
+		edit(t, filepath.Join(dir, "index.html"), "<p>b</p>")
+		if got := waitFor(calls, 1); got != 1 {
+			t.Fatalf("refreshes for one save: %d, want 1 (the poll must not add a second)", got)
+		}
+	})
+}

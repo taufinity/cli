@@ -55,11 +55,63 @@ func skipWatchDir(name string) bool {
 // exhaust the process.
 const bannerMaxWatchDirs = 2000
 
+// bannerPollEvery is how often the folder is compared besides the watcher's events. Some
+// folders never report a save to the watcher (synced or mounted ones, where a create or a
+// rename does get through), so a preview could keep showing the old banner (DSlab
+// feedback, 2026-12-01). The comparison is a stat of what goes up, nothing is read.
+const bannerPollEvery = 2 * time.Second
+
+// bannerPollMaxFiles bounds one comparison; a folder this large is not a banner.
+const bannerPollMaxFiles = 5000
+
 // watchOptions tune watchBannerWith. The zero value is the normal behaviour.
 type watchOptions struct {
-	Warn     func(msg string)     // nil = stderr
-	MaxDirs  int                  // 0 = bannerMaxWatchDirs
-	AddError func(p string) error // test hook: a non-nil result stands for a failed Add
+	Warn       func(msg string)     // nil = stderr
+	MaxDirs    int                  // 0 = bannerMaxWatchDirs
+	AddError   func(p string) error // test hook: a non-nil result stands for a failed Add
+	Poll       time.Duration        // 0 = bannerPollEvery, below 0 = no comparison
+	DropEvents bool                 // test hook: the watcher reports nothing, as a folder that never tells
+}
+
+// folderFingerprint is what a change of the upload would change: the path, size and
+// modification time of every file that goes up (the upload's own ignore rules), and of the
+// data file. Equal fingerprints mean nothing to fill again.
+func folderFingerprint(dir, dataFile string) string {
+	matcher := uploadMatcher(dir)
+	var b strings.Builder
+	n := 0
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, relErr := filepath.Rel(dir, p)
+		if relErr != nil || rel == "." {
+			return nil
+		}
+		slash := filepath.ToSlash(rel)
+		if d.IsDir() {
+			if skipWatchDir(d.Name()) || matcher.MatchesPath(slash) || matcher.MatchesPath(slash+"/") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if isEditorTempFile(p) || (matcher.MatchesPath(slash) && !ignoreFiles[d.Name()]) {
+			return nil
+		}
+		if n++; n > bannerPollMaxFiles {
+			return filepath.SkipAll
+		}
+		if info, err := d.Info(); err == nil {
+			fmt.Fprintf(&b, "%s\x00%d\x00%d\n", slash, info.Size(), info.ModTime().UnixNano())
+		}
+		return nil
+	})
+	if dataFile != "" {
+		if info, err := os.Stat(dataFile); err == nil {
+			fmt.Fprintf(&b, "data\x00%d\x00%d\n", info.Size(), info.ModTime().UnixNano())
+		}
+	}
+	return b.String()
 }
 
 // watchBanner watches the template folder (recursively) and, when it lies
@@ -171,6 +223,39 @@ func watchBannerWith(ctx context.Context, dir, dataFile string, debounce time.Du
 
 	var timer *time.Timer
 	var timerC <-chan time.Time
+	schedule := func() {
+		if timer == nil {
+			timer = time.NewTimer(debounce)
+			timerC = timer.C
+			return
+		}
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timer.Reset(debounce)
+	}
+
+	poll := opts.Poll
+	if poll == 0 {
+		poll = bannerPollEvery
+	}
+	var pollC <-chan time.Time
+	seen := ""
+	if poll > 0 {
+		ticker := time.NewTicker(poll)
+		defer ticker.Stop()
+		pollC = ticker.C
+		seen = folderFingerprint(dir, dataFile)
+	}
+	events := w.Events
+	if opts.DropEvents {
+		events = nil
+	}
+	errWarned := false
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -178,7 +263,7 @@ func watchBannerWith(ctx context.Context, dir, dataFile string, debounce time.Du
 				timer.Stop()
 			}
 			return nil
-		case ev, ok := <-w.Events:
+		case ev, ok := <-events:
 			if !ok {
 				return nil
 			}
@@ -190,21 +275,25 @@ func watchBannerWith(ctx context.Context, dir, dataFile string, debounce time.Du
 					addTree(ev.Name)
 				}
 			}
-			if timer == nil {
-				timer = time.NewTimer(debounce)
-				timerC = timer.C
-			} else {
-				if !timer.Stop() {
-					select {
-					case <-timer.C:
-					default:
-					}
-				}
-				timer.Reset(debounce)
+			schedule()
+		case err := <-w.Errors:
+			// Once: the comparison every poll still sees the changes the watcher now misses.
+			if err != nil && !errWarned {
+				errWarned = true
+				warn(fmt.Sprintf("Waarschuwing: het bewaken van de map gaf een fout (%v); wijzigingen worden nu om de %s nagekeken.", err, poll))
 			}
-		case <-w.Errors:
+		case <-pollC:
+			if now := folderFingerprint(dir, dataFile); now != seen {
+				seen = now
+				schedule()
+			}
 		case <-timerC:
 			timer, timerC = nil, nil
+			// What this fill sees is the state the next comparison starts from, so a change the
+			// watcher already reported is not filled a second time by the poll.
+			if poll > 0 {
+				seen = folderFingerprint(dir, dataFile)
+			}
 			onChange()
 		}
 	}
