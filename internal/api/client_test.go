@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/taufinity/cli/internal/testhome"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -84,9 +85,7 @@ func TestClient_WithAuth(t *testing.T) {
 
 	// Setup credentials
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	creds := &auth.Credentials{
 		AccessToken: "test-token",
@@ -140,9 +139,7 @@ func TestClient_DryRun(t *testing.T) {
 
 func TestRefreshToken_PostsRefreshTokenAndStoresRotation(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	var gotBody map[string]string
 	var gotPath string
@@ -237,9 +234,7 @@ func TestRefreshToken_5xxIsNotRejection(t *testing.T) {
 // stored credentials and returns a clear "please log in" error (C2/H1).
 func TestGetToken_RefreshOn401DeletesCreds(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
@@ -271,9 +266,7 @@ func TestGetToken_RefreshOn401DeletesCreds(t *testing.T) {
 // NOT delete credentials, so a later invocation can retry (H1).
 func TestGetToken_RefreshOn503PreservesCreds(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -308,9 +301,7 @@ func TestGetToken_RefreshOn503PreservesCreds(t *testing.T) {
 // also preserve credentials (H1).
 func TestGetToken_RefreshOnNetworkErrorPreservesCreds(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	// Point at a server that's immediately closed → connection refused.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
@@ -343,9 +334,7 @@ func TestGetToken_RefreshOnNetworkErrorPreservesCreds(t *testing.T) {
 // access token is near expiry, returning the freshly-rotated token (C2).
 func TestToken_RenewsNearExpiry(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	var refreshCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -400,9 +389,7 @@ func TestToken_RenewsNearExpiry(t *testing.T) {
 // trigger a refresh (single code path, no needless server calls).
 func TestToken_NoRenewalWhenFresh(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	var refreshCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -544,9 +531,7 @@ func TestClient_OrgHeader(t *testing.T) {
 
 	// Stub auth credentials so *WithAuth methods don't bail on missing token.
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 	creds := &auth.Credentials{
 		AccessToken: "test-token",
 		ExpiresAt:   time.Now().Add(time.Hour),
@@ -625,9 +610,7 @@ func TestClient_CFAccessHeaders(t *testing.T) {
 	defer server.Close()
 
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 	creds := &auth.Credentials{
 		AccessToken: "test-token",
 		ExpiresAt:   time.Now().Add(time.Hour),

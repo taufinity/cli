@@ -4,9 +4,42 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/taufinity/cli/internal/testhome"
 )
+
+// hookCommand returns a command that runs the hook file. Windows cannot exec a
+// shell script directly; git for Windows runs hooks through sh, so do the same
+// and return nil, after logging why, when there is no sh: the caller then ends
+// its subtest.
+func hookCommand(t *testing.T, hook string) *exec.Cmd {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		return exec.Command(hook)
+	}
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Log("not run: no sh on PATH, and git for Windows runs hooks through sh")
+		return nil
+	}
+	return exec.Command(sh, hook)
+}
+
+// hookEnv is the environment for a hook child process: the fake tools in bin
+// first, then the system tools. Windows additionally needs the inherited PATH
+// to find sh and git, and SYSTEMROOT.
+func hookEnv(bin string, extra ...string) []string {
+	sep := string(os.PathListSeparator)
+	path := bin + sep + "/usr/bin" + sep + "/bin"
+	if runtime.GOOS == "windows" {
+		path = bin + sep + os.Getenv("PATH")
+	}
+	env := append([]string{"PATH=" + path, "SYSTEMROOT=" + os.Getenv("SYSTEMROOT")}, testhome.Env(os.Getenv("HOME"))...)
+	return append(env, extra...)
+}
 
 func TestInstallHook(t *testing.T) {
 	t.Run("writes_executable_hook", func(t *testing.T) {
@@ -20,7 +53,8 @@ func TestInstallHook(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if fi.Mode().Perm()&0o111 == 0 {
+		// Windows has no executable bit; Go reports 0666 there.
+		if runtime.GOOS != "windows" && fi.Mode().Perm()&0o111 == 0 {
 			t.Errorf("hook is not executable: %v", fi.Mode())
 		}
 		b, _ := os.ReadFile(hook)
@@ -62,7 +96,7 @@ func TestInstallHook(t *testing.T) {
 		}
 		b, _ := os.ReadFile(hook)
 		fi, _ := os.Stat(hook)
-		if strings.Contains(string(b), "echo mine") || fi.Mode().Perm()&0o111 == 0 {
+		if strings.Contains(string(b), "echo mine") || (runtime.GOOS != "windows" && fi.Mode().Perm()&0o111 == 0) { // no executable bit on Windows
 			t.Errorf("not overwritten as an executable: %v\n%s", fi.Mode(), b)
 		}
 	})
@@ -97,10 +131,13 @@ func TestInstallHook(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(bin, "taufinity"), []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.Command(hook)
+			cmd := hookCommand(t, hook)
+			if cmd == nil {
+				return
+			}
 			cmd.Dir = dir
 			cmd.Stdin = strings.NewReader(stdin)
-			cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + os.Getenv("HOME")}
+			cmd.Env = hookEnv(bin)
 			err := cmd.Run()
 			got := 0
 			if ee, ok := err.(*exec.ExitError); ok {
@@ -148,18 +185,22 @@ func TestHookReviewsWhatIsPushed(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "calls")
 	// The stand-in drains its stdin like a program that reads it would: if the
 	// hook let it inherit the ref lines, the later refs would never be seen.
-	fake := "#!/bin/sh\necho \"$@\" >> " + log + "\ncat >/dev/null\nexit ${FAKE_EXIT:-0}\n"
+	// The log path goes into a shell script: forward slashes and single quotes,
+	// or sh reads a Windows path's backslashes as escapes and writes elsewhere.
+	fake := "#!/bin/sh\necho \"$@\" >> '" + filepath.ToSlash(log) + "'\ncat >/dev/null\nexit ${FAKE_EXIT:-0}\n"
 	if err := os.WriteFile(filepath.Join(bin, "taufinity"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	run := func(t *testing.T, stdin, exit string) (string, int) {
 		t.Helper()
 		_ = os.Remove(log)
-		cmd := exec.Command(hook)
+		cmd := hookCommand(t, hook)
+		if cmd == nil {
+			return "", 0
+		}
 		cmd.Dir = dir
 		cmd.Stdin = strings.NewReader(stdin)
-		cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + os.Getenv("HOME"), "FAKE_EXIT=" + exit,
-			"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null"}
+		cmd.Env = hookEnv(bin, "FAKE_EXIT="+exit, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_SYSTEM="+os.DevNull)
 		err := cmd.Run()
 		code := 0
 		if ee, ok := err.(*exec.ExitError); ok {

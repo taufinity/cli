@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"github.com/taufinity/cli/internal/testhome"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -63,7 +64,7 @@ func withAPIURL(t *testing.T, u string) {
 // `taufinity --env staging auth login` with no env vars: the device-code
 // request goes through the resolver and carries the gcloud-fetched token.
 func TestAuthLogin_DeviceCodeRequestCarriesStagingToken(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	var gotID, gotSecret string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/cli/device/code" {
@@ -93,7 +94,7 @@ func TestAuthLogin_DeviceCodeRequestCarriesStagingToken(t *testing.T) {
 // The original failure: Access redirects to its login page and login printed
 // "decode response: invalid character '<'". Now it is the actionable error.
 func TestAuthLogin_AccessRedirectGivesClearError(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "https://taufinity.cloudflareaccess.com/cdn-cgi/access/login/x", http.StatusFound)
 	}))
@@ -166,7 +167,7 @@ func TestStdioBridge_ProdGetsNoToken(t *testing.T) {
 // auth status shows whether an Access token is in use on staging and where it
 // came from, never the value; production shows no Access line at all.
 func TestAuthStatusShowsAccessTokenSourceNotValue(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	fakeStaging(t, "http://127.0.0.1:1")
 
 	out := captureStdout(t, func() { printAccessStatus(StagingAPIURL) })

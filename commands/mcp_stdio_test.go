@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/taufinity/cli/internal/testhome"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -554,7 +555,7 @@ func TestDegradedBridge_MalformedJSONLogged(t *testing.T) {
 func TestProbeStartupAuth_NoCredentials(t *testing.T) {
 	// Point HOME at an empty temp dir so the credentials loader sees no file.
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testhome.Set(t, tmp)
 	t.Setenv("XDG_CONFIG_HOME", tmp)
 
 	err := probeStartupAuth(context.Background(), api.New("http://unused.invalid"))
@@ -575,7 +576,7 @@ func TestProbeStartupAuth_NoCredentials(t *testing.T) {
 // bridge survives past the 1h access-token lifetime without a restart.
 func TestClientTokenSource_RenewsNearExpiryToken(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testhome.Set(t, tmp)
 	t.Setenv("XDG_CONFIG_HOME", tmp)
 
 	var refreshCalls atomic.Int32
@@ -628,7 +629,7 @@ func TestClientTokenSource_RenewsNearExpiryToken(t *testing.T) {
 // any expired access token, even when renewal was possible.
 func TestProbeStartupAuth_RenewableTokenNotDegraded(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testhome.Set(t, tmp)
 	t.Setenv("XDG_CONFIG_HOME", tmp)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -2,6 +2,7 @@ package commands
 
 import (
 	"encoding/json"
+	"github.com/taufinity/cli/internal/fsutil"
 	"os"
 	"path/filepath"
 	"time"
@@ -62,7 +63,7 @@ func recordToolCatalog(result json.RawMessage) {
 		os.Remove(tmp.Name())
 		return
 	}
-	if err := os.Rename(tmp.Name(), toolCatalogPath()); err != nil {
+	if err := fsutil.ReplaceFile(tmp.Name(), toolCatalogPath()); err != nil {
 		os.Remove(tmp.Name())
 	}
 }

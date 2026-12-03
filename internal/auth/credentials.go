@@ -3,6 +3,7 @@ package auth
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/taufinity/cli/internal/fsutil"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -132,7 +133,7 @@ func (c *Credentials) Save() error {
 		return fmt.Errorf("marshal credentials: %w", err)
 	}
 
-	// Temp file in the SAME directory so os.Rename is a same-filesystem atomic
+	// Temp file in the SAME directory so the rename is a same-filesystem atomic
 	// move (cross-device renames fail). Pattern keeps the 0600-only intent.
 	tmp, err := os.CreateTemp(dir, "credentials-*.json.tmp")
 	if err != nil {
@@ -159,7 +160,7 @@ func (c *Credentials) Save() error {
 	}
 
 	// Atomic replace of the target.
-	if err := os.Rename(tmpName, target); err != nil {
+	if err := fsutil.ReplaceFile(tmpName, target); err != nil {
 		return fmt.Errorf("write credentials: %w", err)
 	}
 	c.path = target

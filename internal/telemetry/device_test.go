@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"encoding/json"
+	"github.com/taufinity/cli/internal/testhome"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,7 +10,7 @@ import (
 
 func TestLoadDeviceID_CreatesOnFirstRun(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testhome.Set(t, tmp)
 
 	id, fr, err := loadDeviceID()
 	if err != nil {
@@ -30,7 +31,7 @@ func TestLoadDeviceID_CreatesOnFirstRun(t *testing.T) {
 
 func TestLoadDeviceID_Idempotent(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testhome.Set(t, tmp)
 
 	id1, _, _ := loadDeviceID()
 	id2, fr2, err := loadDeviceID()
@@ -47,7 +48,7 @@ func TestLoadDeviceID_Idempotent(t *testing.T) {
 
 func TestLoadDeviceID_ReadsExisting(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testhome.Set(t, tmp)
 
 	dir := filepath.Join(tmp, ".config", "taufinity")
 	os.MkdirAll(dir, 0700)

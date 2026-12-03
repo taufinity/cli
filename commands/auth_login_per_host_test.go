@@ -2,6 +2,7 @@ package commands
 
 import (
 	"encoding/json"
+	"github.com/taufinity/cli/internal/testhome"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -35,7 +36,7 @@ func assertProdSessionIntact(t *testing.T) {
 // code; on staging it used to be Cloudflare Access) used to have deleted the
 // existing session already.
 func TestAuthLogin_FailureKeepsExistingSession(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	seedProdSession(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
@@ -61,7 +62,7 @@ func TestAuthLogin_OtherHostDoesNotReplaceProduction(t *testing.T) {
 	if testing.Short() {
 		t.Skip("waits one device-code poll interval")
 	}
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	seedProdSession(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

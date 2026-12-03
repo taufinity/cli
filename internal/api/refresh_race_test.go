@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/taufinity/cli/internal/testhome"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -88,7 +89,7 @@ func seedNearExpiry(t *testing.T, serverURL, refresh string) {
 // up near expiry at the same moment. Exactly one may refresh; the rest must
 // pick up its result instead of re-sending the old token.
 func TestConcurrentRenewalRefreshesOnce(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	rs := newRotatingServer("r0")
 	server := httptest.NewServer(http.HandlerFunc(rs.handler))
 	defer server.Close()
@@ -129,7 +130,7 @@ func TestConcurrentRenewalRefreshesOnce(t *testing.T) {
 // Another process finished the refresh while we waited for the lock: use its
 // pair, send nothing.
 func TestRenewalUsesRefreshAnotherProcessCompleted(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	rs := newRotatingServer("r0")
 	server := httptest.NewServer(http.HandlerFunc(rs.handler))
 	defer server.Close()
@@ -171,7 +172,7 @@ func TestRenewalUsesRefreshAnotherProcessCompleted(t *testing.T) {
 // An older taufinity without the lock rotated the token between our read and
 // our request, so ours gets a 401. Its fresh pair on disk must survive.
 func TestRejectedRefreshKeepsPairRotatedByAnotherProcess(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	var serverURL string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fresh := &auth.Credentials{AccessToken: "a-old-binary", RefreshToken: "r-old-binary",
@@ -197,7 +198,7 @@ func TestRejectedRefreshKeepsPairRotatedByAnotherProcess(t *testing.T) {
 // credentials were per host, the staging MCP bridge renewed production's
 // refresh token against staging, got a 401 and deleted production's file.
 func TestStagingRejectionLeavesProductionLoggedIn(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	staging := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))

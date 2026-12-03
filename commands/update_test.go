@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"github.com/taufinity/cli/internal/testhome"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -112,7 +113,7 @@ func TestParseChecksum(t *testing.T) {
 }
 
 func TestRunRollback_NoBackup(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 
 	exe, err := os.Executable()
 	if err != nil {

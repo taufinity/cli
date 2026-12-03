@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"github.com/taufinity/cli/internal/testhome"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,7 +16,7 @@ import (
 
 func TestClientRegistry_AllClientsResolvable(t *testing.T) {
 	// Use a clean HOME so OS-default paths resolve to a stable temp location.
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	t.Setenv("APPDATA", t.TempDir())
 
 	for _, c := range mcpClientsList {
@@ -64,7 +65,7 @@ func TestAllOtherClients_UseMCPServersKey(t *testing.T) {
 
 func TestVSCodePath_PerOS(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testhome.Set(t, tmp)
 	t.Setenv("APPDATA", filepath.Join(tmp, "AppData"))
 
 	path, err := vscodePath()
@@ -87,7 +88,7 @@ func TestVSCodePath_PerOS(t *testing.T) {
 }
 
 func TestEnvOverrides_TakePrecedenceOverDefaults(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	tests := []struct {
 		envVar string
 		resolv func() (string, error)
@@ -135,7 +136,7 @@ func TestDetectInstalled_RequiresParentDirToExist(t *testing.T) {
 func TestMCPInstall_All_OnlyInstallsToDetectedClients(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	seedCredentials(t, "all-clients-token")
 	t.Setenv("TAUFINITY_BINARY_PATH", "/opt/taufinity/bin/taufinity")
 
@@ -192,7 +193,7 @@ func TestMCPInstall_All_OnlyInstallsToDetectedClients(t *testing.T) {
 func TestMCPInstall_All_ErrorsWhenNothingDetected(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	seedCredentials(t, "no-clients-token")
 	t.Setenv("TAUFINITY_BINARY_PATH", "/opt/taufinity/bin/taufinity")
 	// Point Claude Desktop override at a path under a non-existent parent
@@ -220,7 +221,7 @@ func TestMCPInstall_All_ErrorsWhenNothingDetected(t *testing.T) {
 func TestMCPInstall_VSCode_WritesUnderServersKey(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	t.Setenv("APPDATA", home)
 	seedCredentials(t, "vscode-token")
 	t.Setenv("TAUFINITY_BINARY_PATH", "/opt/taufinity/bin/taufinity")
@@ -258,7 +259,7 @@ func TestMCPInstall_VSCode_WritesUnderServersKey(t *testing.T) {
 func TestMCPInstall_UnknownClient_ListsValidOptions(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	seedCredentials(t, "unknown-client-token")
 
 	var buf bytes.Buffer
@@ -282,7 +283,7 @@ func TestMCPInstall_UnknownClient_ListsValidOptions(t *testing.T) {
 func TestMCPUninstall_All_RemovesFromEveryConfigWithExistingEntry(t *testing.T) {
 	resetGlobals(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	seedCredentials(t, "uninstall-all-token")
 	t.Setenv("TAUFINITY_BINARY_PATH", "/opt/taufinity/bin/taufinity")
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/taufinity/cli/internal/testhome"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -86,7 +87,7 @@ func runRoot(t *testing.T, args ...string) (string, error) {
 
 func TestAuthStatusRenewsAfterKeyRotation(t *testing.T) {
 	resetGlobals(t)
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	srv, refreshes := rotatedStudio(t)
 	seedRotatedSession(t, srv.URL)
 
@@ -107,7 +108,7 @@ func TestAuthStatusRenewsAfterKeyRotation(t *testing.T) {
 
 func TestAuthTokenHandsOutTheRenewedToken(t *testing.T) {
 	resetGlobals(t)
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	srv, refreshes := rotatedStudio(t)
 	seedRotatedSession(t, srv.URL)
 
@@ -125,7 +126,7 @@ func TestAuthTokenHandsOutTheRenewedToken(t *testing.T) {
 
 func TestAuthTokenFailsWhenTheRefreshIsRejected(t *testing.T) {
 	resetGlobals(t)
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	srv, _ := rotatedStudio(t)
 	exp := time.Now().Add(50 * time.Minute)
 	c := &auth.Credentials{AccessToken: rotOldAccess, RefreshToken: "revoked-refresh", AccessTokenExpiresAt: exp, ExpiresAt: exp}
@@ -199,7 +200,7 @@ func TestStdioBridge_RenewsOnceAfterUpstream401(t *testing.T) {
 // not reported "Expired".
 func TestAuthStatusRenewsALocallyExpiredSession(t *testing.T) {
 	resetGlobals(t)
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	srv, refreshes := rotatedStudio(t)
 	past := time.Now().Add(-time.Hour)
 	c := &auth.Credentials{AccessToken: rotOldAccess, RefreshToken: rotOldRefresh, AccessTokenExpiresAt: past, ExpiresAt: past, Email: "u@example.invalid"}

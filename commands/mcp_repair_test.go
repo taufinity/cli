@@ -3,6 +3,7 @@ package commands
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/taufinity/cli/internal/testhome"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,7 +43,7 @@ const repairTestToggles = `{"v":3,"owners":{"acct":["local:studio:query_insights
 // custom label plus a toggles file, and installs a fake desktop.
 func setupRepair(t *testing.T, toggles string, answers ...dialogAnswer) (*fakeDesktop, string) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "claude_desktop_config.json")
 	t.Setenv("TAUFINITY_DESKTOP_CONFIG", cfgPath)
@@ -288,7 +289,7 @@ func TestMCPRepair_ManualWithoutCatalogShowsEverything(t *testing.T) {
 }
 
 func TestRecordToolCatalog(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 
 	recordToolCatalog(json.RawMessage(`{"tools":[
 		{"name":"query_insights","annotations":{"readOnlyHint":true}},
@@ -316,7 +317,7 @@ func TestIsUserCancel(t *testing.T) {
 }
 
 func TestRecordToolCatalog_ConcurrentWritersLeaveAValidCatalog(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	done := make(chan struct{})
 	for i := 0; i < 8; i++ {
 		go func() {

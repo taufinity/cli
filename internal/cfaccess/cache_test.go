@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -117,14 +118,15 @@ func TestCacheFileIs0600InA0700Dir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cache not written: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
+	// Windows has no Unix mode bits; Go reports 0666 there.
+	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o600 {
 		t.Fatalf("cache file mode = %o, want 600", perm)
 	}
 	dinfo, err := os.Stat(f.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if perm := dinfo.Mode().Perm(); perm != 0o700 {
+	if perm := dinfo.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o700 {
 		t.Fatalf("cache dir mode = %o, want 700", perm)
 	}
 }
@@ -147,26 +149,57 @@ func TestCacheWriteIsAtomic(t *testing.T) {
 
 	// A write that cannot complete leaves the old file whole: the new content
 	// goes to a temp file first, never into the target in place.
-	if err := os.Chmod(f.dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(f.dir, 0o700) })
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores directory permissions; cannot provoke a failed write")
-	}
-	if err := f.res.writeCache(StagingHost, Token{ID: freshID, Secret: freshSecret}); err == nil {
-		t.Fatal("write into a read-only directory succeeded: it wrote the target in place instead of temp file + rename")
-	}
-	after, err := os.ReadFile(f.res.CachePath(StagingHost))
-	if err != nil {
-		t.Fatalf("old cache gone after a failed write: %v", err)
-	}
-	if string(after) != string(before) {
-		t.Fatal("a failed write changed the cache file in place")
-	}
+	t.Run("unix_readonly_dir", func(t *testing.T) {
+		// A read-only directory does not stop file creation on Windows.
+		if runtime.GOOS == "windows" {
+			return // proven there by previous_file_intact_on_failure
+		}
+		if os.Geteuid() == 0 {
+			return // root ignores directory permissions; previous_file_intact_on_failure covers it
+		}
+		if err := os.Chmod(f.dir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(f.dir, 0o700) })
+		if err := f.res.writeCache(StagingHost, Token{ID: freshID, Secret: freshSecret}); err == nil {
+			t.Fatal("write into a read-only directory succeeded: it wrote the target in place instead of temp file + rename")
+		}
+		after, err := os.ReadFile(f.res.CachePath(StagingHost))
+		if err != nil {
+			t.Fatalf("old cache gone after a failed write: %v", err)
+		}
+		if string(after) != string(before) {
+			t.Fatal("a failed write changed the cache file in place")
+		}
+	})
+
+	// The same property on every system: when the final rename fails, the
+	// previous file is whole and no temp or partial file is left.
+	t.Run("previous_file_intact_on_failure", func(t *testing.T) {
+		old := replaceFile
+		t.Cleanup(func() { replaceFile = old })
+		replaceFile = func(src, dst string) error { return errors.New("rename refused") }
+		if err := f.res.writeCache(StagingHost, Token{ID: freshID, Secret: freshSecret}); err == nil {
+			t.Fatal("a failed rename was reported as success")
+		}
+		after, err := os.ReadFile(f.res.CachePath(StagingHost))
+		if err != nil {
+			t.Fatalf("old cache gone after a failed write: %v", err)
+		}
+		if string(after) != string(before) {
+			t.Fatal("a failed write changed the cache file")
+		}
+		entries, _ := os.ReadDir(f.dir)
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".tmp") {
+				t.Fatalf("temp file left behind after a failed write: %s", e.Name())
+			}
+		}
+	})
 }
 
 func TestLooseCachePermsAreNotTrusted(t *testing.T) {
+	setModeBitsMeanAccess(t, true)
 	f := newCacheFixture(t)
 	f.seedCache(t, cachedID, cachedSecret)
 	if err := os.Chmod(f.res.CachePath(StagingHost), 0o644); err != nil {
@@ -175,6 +208,38 @@ func TestLooseCachePermsAreNotTrusted(t *testing.T) {
 	if _, src := f.res.For(StagingHost); src != SourceGcloud {
 		t.Fatalf("a world-readable cache was used (source %v); it must be re-read from gcloud", src)
 	}
+}
+
+// On Windows the mode bits say nothing about access (Go reports 0666 for any
+// writable file), so they must not make the cache unusable there.
+func TestCacheModeIgnoredWhereModeBitsMeanNothing(t *testing.T) {
+	t.Run("windows_default", func(t *testing.T) {
+		if got, want := modeBitsMeanAccess, runtime.GOOS != "windows"; got != want {
+			t.Fatalf("modeBitsMeanAccess = %v on %s, want %v", got, runtime.GOOS, want)
+		}
+	})
+	t.Run("cache_used_despite_reported_0666", func(t *testing.T) {
+		setModeBitsMeanAccess(t, false)
+		f := newCacheFixture(t)
+		f.seedCache(t, cachedID, cachedSecret)
+		if err := os.Chmod(f.res.CachePath(StagingHost), 0o666); err != nil {
+			t.Fatal(err)
+		}
+		tok, src := f.res.For(StagingHost)
+		if src != SourceCache || tok.ID != cachedID {
+			t.Fatalf("source = %v, want the cache", src)
+		}
+		if n := f.fetches.Load(); n != 0 {
+			t.Fatalf("gcloud fetches = %d, want 0", n)
+		}
+	})
+}
+
+func setModeBitsMeanAccess(t *testing.T, v bool) {
+	t.Helper()
+	old := modeBitsMeanAccess
+	modeBitsMeanAccess = v
+	t.Cleanup(func() { modeBitsMeanAccess = old })
 }
 
 func TestUnknownHostsNeverReadCacheOrCallGcloud(t *testing.T) {

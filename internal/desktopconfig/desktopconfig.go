@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/taufinity/cli/internal/fsutil"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -176,5 +177,5 @@ func writeDocAtomic(path string, doc map[string]any) error {
 		os.Remove(tmpName)
 		return err
 	}
-	return os.Rename(tmpName, path)
+	return fsutil.ReplaceFile(tmpName, path)
 }

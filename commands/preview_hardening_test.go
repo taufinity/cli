@@ -10,10 +10,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/taufinity/cli/internal/testhome"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -144,7 +146,7 @@ func TestBannerPreviewAnswerBounds(t *testing.T) {
 	run := func(t *testing.T, answer []byte) error {
 		t.Helper()
 		tmp := t.TempDir()
-		t.Setenv("TMPDIR", tmp)
+		testhome.SetTemp(t, tmp)
 		f := newFakeBanner(t)
 		f.answer = answer
 		res, err := f.source(t, templateDir(t, nil)).Fill(ctx)
@@ -159,7 +161,7 @@ func TestBannerPreviewAnswerBounds(t *testing.T) {
 	}
 	t.Run("body_over_cap", func(t *testing.T) {
 		tmp := t.TempDir()
-		t.Setenv("TMPDIR", tmp)
+		testhome.SetTemp(t, tmp)
 		f := newFakeBanner(t)
 		f.answer = make([]byte, 65<<20)
 		_, err := f.source(t, templateDir(t, nil)).Fill(ctx)
@@ -465,12 +467,12 @@ func TestBannerPreviewTempHygiene(t *testing.T) {
 		dir := t.TempDir()
 		inside := filepath.Join(dir, "tmp")
 		os.MkdirAll(inside, 0o755)
-		t.Setenv("TMPDIR", inside)
+		testhome.SetTemp(t, inside)
 		err := checkTempOutsideTemplate(dir)
-		if err == nil || !strings.Contains(err.Error(), "tijdelijke map") {
+		if err == nil || !strings.Contains(err.Error(), "tijdelijke map") || !strings.Contains(err.Error(), tempEnvVar(runtime.GOOS)) {
 			t.Fatalf("err: %v", err)
 		}
-		t.Setenv("TMPDIR", t.TempDir())
+		testhome.SetTemp(t, t.TempDir())
 		if err := checkTempOutsideTemplate(dir); err != nil {
 			t.Fatalf("a separate temp folder must be fine: %v", err)
 		}

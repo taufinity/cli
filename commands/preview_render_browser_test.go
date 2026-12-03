@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
 )
 
@@ -68,6 +69,15 @@ func browserFor(t *testing.T) context.Context {
 	t.Cleanup(func() { cancelT(); cancelTab() })
 	if err := chromedp.Run(ctx); err != nil {
 		t.Fatalf("nieuw tabblad in Chrome: %v\nuitvoer van Chrome:\n%s", err, shared.out.tail(4096))
+	}
+	// The page follows prefers-reduced-motion, which Chrome takes from the
+	// system: Windows Server has animations off, so its CI runner reports
+	// "reduce" and the render dots stand still. Pin it, so a test sees the same
+	// page on every machine.
+	if err := chromedp.Run(ctx, emulation.SetEmulatedMedia().WithFeatures([]*emulation.MediaFeature{
+		{Name: "prefers-reduced-motion", Value: "no-preference"},
+	})); err != nil {
+		t.Fatalf("prefers-reduced-motion vastzetten: %v", err)
 	}
 	return ctx
 }

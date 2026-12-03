@@ -1,8 +1,10 @@
 package auth
 
 import (
+	"github.com/taufinity/cli/internal/testhome"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -12,9 +14,7 @@ import (
 
 func TestCredentials_SaveAndLoad(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	creds := &Credentials{
 		AccessToken:  "test-token-123",
@@ -47,9 +47,7 @@ func TestCredentials_SaveAndLoad(t *testing.T) {
 
 func TestCredentials_LoadMissing(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	_, err := LoadCredentials()
 	if err == nil {
@@ -59,9 +57,7 @@ func TestCredentials_LoadMissing(t *testing.T) {
 
 func TestCredentials_Delete(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	// Create credentials
 	creds := &Credentials{
@@ -141,9 +137,7 @@ func TestHasRefreshToken(t *testing.T) {
 
 func TestLoadCredentials_UpgradeShimCopiesLegacyExpiry(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	// Simulate an old creds file: only ExpiresAt set, no AccessTokenExpiresAt.
 	legacyExpiry := time.Now().Add(2 * time.Hour).Truncate(time.Second)
@@ -164,9 +158,7 @@ func TestLoadCredentials_UpgradeShimCopiesLegacyExpiry(t *testing.T) {
 
 func TestUpdateTokens_StoresRotatedPair(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	c := &Credentials{AccessToken: "old", RefreshToken: "old-refresh"}
 	exp := time.Now().Add(time.Hour).Truncate(time.Second)
@@ -190,9 +182,7 @@ func TestUpdateTokens_StoresRotatedPair(t *testing.T) {
 
 func TestCredentials_SaveIsAtomic(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	creds := &Credentials{
 		AccessToken:  "atomic-access",
@@ -218,7 +208,8 @@ func TestCredentials_SaveIsAtomic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat credentials: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm != 0600 {
+	// Windows has no Unix mode bits; Go reports 0666 there.
+	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0600 {
 		t.Fatalf("credentials perm = %o, want 0600", perm)
 	}
 
@@ -236,9 +227,7 @@ func TestCredentials_SaveIsAtomic(t *testing.T) {
 
 func TestCredentials_SaveOverwriteRemainsParseable(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	// First write, then an overwrite that rotates the refresh token. The
 	// atomic rename means a reader never sees a half-written file.
@@ -267,9 +256,7 @@ func TestCredentials_SaveOverwriteRemainsParseable(t *testing.T) {
 
 func TestCredentials_HasCredentials(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", oldHome)
+	testhome.Set(t, tmpDir)
 
 	// No credentials
 	if HasCredentials() {
