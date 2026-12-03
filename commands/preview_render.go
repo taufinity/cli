@@ -246,8 +246,11 @@ func (r *bannerRenderer) Render(ctx context.Context, rep *bannerReport, index in
 	if out.Format == "" {
 		out.Format = format
 	}
-	if out.Status != "succeeded" || out.DownloadURL == "" {
-		return &out, nil // not_achieved: reported, nothing to show
+	// A render that did not reach its target still has a file (Studio's best attempt): it is
+	// fetched and shown next to the status and notes, which is how one sees what went wrong.
+	// Only an answer without a file has nothing to show.
+	if out.DownloadURL == "" {
+		return &out, nil
 	}
 	if !strings.HasPrefix(out.DownloadURL, "/") {
 		return nil, &renderError{Msg: "downloaden: Studio gaf een onverwacht adres"}
