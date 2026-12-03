@@ -500,9 +500,11 @@ function run(name, win, want) {
   if (JSON.stringify(got) !== JSON.stringify(want)) { console.log("FAIL " + name + ": " + JSON.stringify(got) + " != " + JSON.stringify(want)); process.exitCode = 1; }
 }
 var calls = [];
-run("seek wins over timeline", { __taufinitySeek: function (t) { calls.push(t); }, gsap: { globalTimeline: tl(4) } }, { kind: "seek", duration: 4, log: "" });
+// DSlab feedback, 1 December: with both a hook and GSAP, scrubbing moved what the hook drives
+// and left the GSAP animations standing. Both are moved now.
+run("seek and timeline both driven", { __taufinitySeek: function (t) { calls.push(t); }, gsap: { globalTimeline: tl(4) } }, { kind: "seek", duration: 4, log: "pause,seek:2.5" });
 run("seek, no duration -> 10", { __taufinitySeek: function () {} }, { kind: "seek", duration: 10, log: "" });
-run("seek + __taufinityDuration", { __taufinitySeek: function () {}, __taufinityDuration: 7, gsap: { globalTimeline: tl(4) } }, { kind: "seek", duration: 7, log: "" });
+run("seek + __taufinityDuration", { __taufinitySeek: function () {}, __taufinityDuration: 7, gsap: { globalTimeline: tl(4) } }, { kind: "seek", duration: 7, log: "pause,seek:2.5" });
 run("duration as function", { __taufinitySeek: function () {}, __taufinityDuration: function () { return 6; } }, { kind: "seek", duration: 6, log: "" });
 run("timeline pause then seek", { gsap: { globalTimeline: tl(3.5) } }, { kind: "timeline", duration: 3.5, log: "pause,seek:2.5" });
 run("timeline + __taufinityDuration", { __taufinityDuration: 5, gsap: { globalTimeline: tl(3.5) } }, { kind: "timeline", duration: 5, log: "pause,seek:2.5" });
