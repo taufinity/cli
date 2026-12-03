@@ -432,13 +432,22 @@
     }
   });
 
-  /* animation scrubber: __taufinitySeek first, then the global timeline, else nothing */
+  /* animation scrubber: __taufinitySeek and the global timeline, whichever there are, else nothing.
+     A creative may animate part with its own hook and part with GSAP: moving only the hook left the
+     GSAP animations standing while scrubbing (DSlab feedback, 1 December), so both are moved. */
   /* driver:start */
   function findDriver(win) {
     var seekFn = typeof win.__taufinitySeek === "function";
     var tl = globalTimelineOf(win);
     if (seekFn) {
-      return { kind: "seek", seek: function (t) { win.__taufinitySeek(t); }, duration: durationOf(win, tl) };
+      return {
+        kind: "seek",
+        seek: function (t) {
+          win.__taufinitySeek(t);
+          if (tl) { tl.pause(); tl.seek(t); }
+        },
+        duration: durationOf(win, tl)
+      };
     }
     if (tl) {
       return {
