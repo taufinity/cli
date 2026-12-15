@@ -243,3 +243,26 @@ func TestPostStream(t *testing.T) {
 		}
 	})
 }
+
+func TestGetWithKeyOrAuthDoesNotRetryAPIKey500(t *testing.T) {
+	t.Setenv(APIKeyEnv, "test-api-key") // gitleaks:allow -- clearly fake test value
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"temporary"}`))
+	}))
+	defer srv.Close()
+
+	resp, err := New(srv.URL).GetWithKeyOrAuth(context.Background(), "/api/code-review/settings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("status=%d, want %d", resp.StatusCode, http.StatusInternalServerError)
+	}
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("requests=%d, want exactly one", got)
+	}
+}

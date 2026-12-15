@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 
 	"github.com/taufinity/cli/internal/cfaccess"
+	"github.com/taufinity/cli/internal/jsonresp"
 )
 
 // APIKeyEnv names the environment variable holding an API key. When set, the
@@ -144,12 +146,23 @@ func (c *Client) GetWithKeyOrAuth(ctx context.Context, path string) (*Response, 
 	if c.log != nil {
 		c.log.Debug("→ request", "method", req.Method, "url", url, "auth", "X-API-Key (redacted)")
 	}
-	resp, err := c.do(req)
+	// This endpoint is an optional post-review diagnostic. Match PostStream's
+	// at-most-once behaviour: a transient 5xx must not hold up the review with
+	// exponential backoff and must not generate four identical requests.
+	resp, err := streamClient().Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("request failed: %w", err)
 	}
-	c.logResponse(resp.StatusCode, nil)
-	return &Response{StatusCode: resp.StatusCode, Headers: resp.Headers, Body: resp.Body}, nil
+	body, readErr := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if readErr != nil {
+		return nil, fmt.Errorf("read response: %w", readErr)
+	}
+	if htmlErr := jsonresp.Check(url, resp.StatusCode, resp.Header.Get("Content-Type"), body); htmlErr != nil {
+		return nil, htmlErr
+	}
+	c.logResponse(resp.StatusCode, body)
+	return &Response{StatusCode: resp.StatusCode, Headers: resp.Header, Body: body}, nil
 }
 
 // BaseURL is the Studio URL this client talks to.
