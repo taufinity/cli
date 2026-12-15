@@ -15,7 +15,18 @@ import (
 // agent picker mirror api/handlers/chat/studio_context.go; conversation
 // messages and agent_answer mirror pkg/database/chat_message.go and
 // pkg/database/agent_answer_response.go in ai-site-gen.
+type agentAskServerOptions struct {
+	createdAgent *string
+	createdNull  bool
+	blockPoll    bool
+	messagesHit  *int
+}
+
 func agentAskServer(t *testing.T, status string, cost any, withAgents bool) *httptest.Server {
+	return agentAskServerWithOptions(t, status, cost, withAgents, agentAskServerOptions{})
+}
+
+func agentAskServerWithOptions(t *testing.T, status string, cost any, withAgents bool, options agentAskServerOptions) *httptest.Server {
 	t.Helper()
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -28,10 +39,23 @@ func agentAskServer(t *testing.T, status string, cost any, withAgents bool) *htt
 			}
 			_, _ = w.Write([]byte(`{"widget_id":7,"agent_switching":true,"agents":[{"agent_id":"ag_4","display_name":"Finance analyst","enabled":true,"askable":true,"estimate":{}}]}`))
 		case "/api/widgets/7/conversations":
-			_, _ = w.Write([]byte(`{"uuid":"conv_1","agent":{"agent_id":"ag_4","display_name":"Finance analyst"},"messages":[]}`))
+			if options.createdNull {
+				_, _ = w.Write([]byte(`{"uuid":"conv_1","agent":null,"messages":[]}`))
+			} else if options.createdAgent != nil {
+				_, _ = w.Write([]byte(`{"uuid":"conv_1","agent":{"agent_id":"ag_9","display_name":"Other agent"},"messages":[]}`))
+			} else {
+				_, _ = w.Write([]byte(`{"uuid":"conv_1","agent":{"agent_id":"ag_4","display_name":"Finance analyst"},"messages":[]}`))
+			}
 		case "/api/chat/conversations/conv_1/messages":
+			if options.messagesHit != nil {
+				*options.messagesHit = *options.messagesHit + 1
+			}
 			_, _ = w.Write([]byte(`{"user_message":{"role":"user","content":"question"},"assistant_message":{"role":"assistant","content":"Working","poll_status":"pending"},"poll_token":"poll_1"}`))
 		case "/api/chat/conversations/conv_1":
+			if options.blockPoll {
+				<-r.Context().Done()
+				return
+			}
 			answer := map[string]any{"agent_id": "ag_4", "status": status, "sources": []any{map[string]any{"kind": "knowledge", "title": "Invoices"}}}
 			if cost != nil {
 				answer["cost"] = cost
@@ -154,10 +178,35 @@ func TestAgentAskJSON(t *testing.T) {
 
 func TestAgentAskTimeout(t *testing.T) {
 	t.Setenv("TAUFINITY_ADMIN_TOKEN", "test-token")
-	s := agentAskServer(t, "running", 0.125, true)
+	s := agentAskServerWithOptions(t, "running", 0.125, true, agentAskServerOptions{blockPoll: true})
 	defer s.Close()
-	code, _ := executeAgentAskTestWithTimeout(t, s.URL, "ag_4", "table", 10*time.Millisecond)
+	code, _ := executeAgentAskTestWithTimeout(t, s.URL, "ag_4", "table", time.Second)
 	if code != 3 {
 		t.Fatalf("exit code = %d, want 3", code)
+	}
+}
+
+func TestAgentAskRejectsConversationAgentMismatch(t *testing.T) {
+	t.Setenv("TAUFINITY_ADMIN_TOKEN", "test-token")
+	for _, tc := range []struct {
+		name string
+		opts agentAskServerOptions
+	}{
+		{name: "different agent", opts: agentAskServerOptions{createdAgent: new(string)}},
+		{name: "missing agent", opts: agentAskServerOptions{createdNull: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			messagesHit := 0
+			tc.opts.messagesHit = &messagesHit
+			s := agentAskServerWithOptions(t, "answered", 0.125, true, tc.opts)
+			defer s.Close()
+			code, _ := executeAgentAskTest(t, s.URL, "ag_4", "table")
+			if code != 2 {
+				t.Fatalf("exit code = %d, want 2", code)
+			}
+			if messagesHit != 0 {
+				t.Fatalf("messages endpoint was called %d times, want 0", messagesHit)
+			}
+		})
 	}
 }
