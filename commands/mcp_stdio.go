@@ -141,6 +141,8 @@ func runMCPStdio(cmd *cobra.Command, args []string) error {
 	if lf, err := openMCPLogFile(); err == nil {
 		defer lf.Close()
 		stderr = io.MultiWriter(os.Stderr, lf)
+		previousLogger := slog.Default()
+		defer slog.SetDefault(previousLogger)
 		slog.SetDefault(slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	}
 
@@ -174,6 +176,10 @@ func runMCPStdio(cmd *cobra.Command, args []string) error {
 		UpstreamURL:      upstreamURL,
 		TokenSource:      clientTokenSource(client),
 		RenewAfterReject: clientRenewAfterReject(client),
+		// `taufinity auth elevate` stores its token apart from the login; the
+		// bridge used to send only the login, so an elevated admin's connector
+		// stayed unelevated (is_admin_elevated false, admin tools hidden).
+		Elevation: auth.LiveElevationToken,
 		// GetOrg, not flagOrg: --org, TAUFINITY_ORG and `config set org` must
 		// mean the same thing here as in every other command. With flagOrg
 		// alone an entry without --org silently used the login's org.
@@ -484,13 +490,16 @@ type StdioBridgeConfig struct {
 	// once. It receives the rejected token.
 	RenewAfterReject func(ctx context.Context, rejected string) (token string, expiresAt time.Time, err error)
 	Token            string // static fallback; ignored if TokenSource is set
-	OrgID            string // if set, sends X-Organization-ID on every request
-	UserAgent        string
-	Timeout          time.Duration
-	MaxFrameBytes    int // 0 → defaultMaxFrameBytes
-	Stdin            io.Reader
-	Stdout           io.Writer
-	Stderr           io.Writer
+	// Elevation, if set, returns the live `taufinity auth elevate` token for
+	// this host, or "" when there is none or it expired. Called per request.
+	Elevation     func() string
+	OrgID         string // if set, sends X-Organization-ID on every request
+	UserAgent     string
+	Timeout       time.Duration
+	MaxFrameBytes int // 0 → defaultMaxFrameBytes
+	Stdin         io.Reader
+	Stdout        io.Writer
+	Stderr        io.Writer
 }
 
 // tokenRefreshLeeway is how close to expiry we re-read credentials from disk.
@@ -504,6 +513,11 @@ const tokenRefreshLeeway = 60 * time.Second
 func RunStdioBridge(ctx context.Context, cfg StdioBridgeConfig) error {
 	if cfg.UpstreamURL == "" {
 		return fmt.Errorf("upstream URL required")
+	}
+	// The bridge sends the login token on every request, and the elevation
+	// when there is one: never over plain http to another machine.
+	if !auth.SafeForCredentials(cfg.UpstreamURL) {
+		return auth.ErrInsecureTransport(cfg.UpstreamURL)
 	}
 	if cfg.Stdin == nil {
 		cfg.Stdin = os.Stdin
@@ -531,6 +545,7 @@ func RunStdioBridge(ctx context.Context, cfg StdioBridgeConfig) error {
 		tokenSource:   cfg.TokenSource,
 		renew:         cfg.RenewAfterReject,
 		staticToken:   cfg.Token,
+		elevation:     cfg.Elevation,
 	}
 
 	tr, err := transport.NewStreamableHTTP(
@@ -591,6 +606,8 @@ type bridge struct {
 	tokenSource TokenSource
 	renew       func(ctx context.Context, rejected string) (string, time.Time, error)
 	staticToken string
+	elevation   func() string
+	elevationOn bool // last elevation state logged, guarded by tokenMu
 
 	tokenMu        sync.Mutex // guards cachedToken/cachedExpiresAt/cachedHeaders
 	cachedToken    string
@@ -616,6 +633,47 @@ type bridge struct {
 //     headers if any — better to let upstream return 401 with a clear
 //     trace_id than to silently drop the Authorization header.
 func (b *bridge) requestHeaders(ctx context.Context) map[string]string {
+	return b.withElevation(b.bearerHeaders(ctx))
+}
+
+// withElevation adds the elevation header when an unexpired `taufinity auth
+// elevate` token exists for this Studio host. It is read on every request, not
+// cached with the bearer: elevating, revoking or reaching the expiry takes
+// effect on the next request without restarting the bridge. The server checks
+// the token again (same user, not revoked, not expired), so this is only ever
+// a claim, never the decision. h is shared with the cache and never mutated.
+func (b *bridge) withElevation(h map[string]string) map[string]string {
+	if b.elevation == nil {
+		return h
+	}
+	tok := b.elevation()
+	b.tokenMu.Lock()
+	if on := tok != ""; on != b.elevationOn {
+		b.elevationOn = on
+		if on {
+			b.logf("CLI elevation found: requests now carry it")
+		} else {
+			b.logf("no live CLI elevation: requests are sent unelevated")
+		}
+	}
+	b.tokenMu.Unlock()
+	if tok == "" {
+		return h
+	}
+	out := make(map[string]string, len(h)+1)
+	for k, v := range h {
+		out[k] = v
+	}
+	out[elevationHeader] = tok
+	return out
+}
+
+// elevationHeader must match the server's middleware.CLIElevationHeader.
+const elevationHeader = "X-Taufinity-Elevation"
+
+// bearerHeaders returns the cached or refreshed base headers (bearer,
+// User-Agent, organisation).
+func (b *bridge) bearerHeaders(ctx context.Context) map[string]string {
 	b.tokenMu.Lock()
 	cached := b.cachedHeaders
 	cachedExpires := b.cachedExpires

@@ -210,6 +210,9 @@ taufinity playbook trigger <playbook-id>
 | `auth status` | Check authentication status |
 | `auth token` | Print current access token |
 | `auth revoke` | Log out |
+| `auth elevate` | System admins: elevate with TOTP for up to 24h (used by `as-user` and carried by `mcp stdio`) |
+| `auth elevate-status` | Show the current host's elevation |
+| `auth revoke-elevation` | End the current host's elevation |
 | `config set KEY VALUE` | Set a config value |
 | `config get KEY` | Get a config value |
 | `config list` | List all config values |
@@ -324,6 +327,8 @@ Example Claude Desktop config:
   }
 }
 ```
+
+**System admins: elevation.** After `taufinity auth elevate` (TOTP or a backup code; add `--env staging` for staging), the bridge sends that elevation with every request to the same Studio host, as the `X-Taufinity-Elevation` header next to the login's bearer token. Studio then treats the connector session as elevated: `get_current_user` reports `is_admin_elevated: true`, the system-admin tools (for example `pin_package_candidate` and `record_package_evaluation`) are listed, and admin routes accept the calls. No restart is needed: elevating, revoking and the elevation's expiry all apply from the next request. `taufinity auth revoke-elevation` ends it on the server first (`DELETE /api/auth/cli-elevate/{id}`, with the elevation itself as the credential; Studio must include that route, older versions answer 401 and the local copy is then kept), and only then removes the local copy. The elevation is stored per host (`elevation.token` for production, `elevation-<host>.token` otherwise) and is only ever sent to the host that issued it. Studio checks it on every request: same user, still a system admin, not revoked, not expired; it never changes which organisations you can act in. An elevation stored by a CLI older than this one is no longer sent, so elevate once more after upgrading; `auth revoke-elevation` still finds that old copy and revokes it on the server you point it at (add `--env staging` if it came from staging). Tokens and the elevation are only ever sent over https, or plain http to localhost: `--api-url http://<remote host>` is refused.
 
 **Pinning a specific organization** — if your global CLI config points to a different org than the MCP server should use, pass `--org` with the organization ID:
 
