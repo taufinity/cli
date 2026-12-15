@@ -232,6 +232,18 @@ taufinity playbook trigger <playbook-id>
 | `update [--check\|--rollback]` | Update taufinity to the latest version (or check/rollback) |
 | `version` | Print version info |
 
+### Ask a Studio agent
+
+Usage: `taufinity agent ask <agent> <question> [--env staging] [--org <id>] [--timeout 5m] [--format table|json]`
+
+Ask an agent by ID (`ag_4` or `4`) or by its displayed name:
+
+```bash
+taufinity agent ask "Finance analyst" "Which invoices are overdue?" --env staging --org 12 --timeout 5m --format table
+```
+
+`--env staging` uses the CLI's existing staging Cloudflare Access authentication; omit it for production. `--org` selects the organization, `--timeout` bounds the wait (default five minutes), and `--format json` emits one object with `answer`, `sources`, `status`, `tokens`, and `cost` (when Studio provides a cost). Exit code 0 means answered, 1 means usage or authentication error, 2 means the run was failed or refused, and 3 means it timed out.
+
 ### Organisaties en `doctor`
 
 #### `taufinity org list`
