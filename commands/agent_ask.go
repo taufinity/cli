@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -104,7 +105,7 @@ func runAgentAsk(cmd *cobra.Command, args []string) error {
 
 	studioResp, err := client.GetWithAuth(ctx, "/api/chat/studio")
 	if err != nil {
-		return agentAskError(1, err)
+		return agentAskRequestError(ctx, err)
 	}
 	if !studioResp.IsSuccess() {
 		return agentAskHTTPError(studioResp.StatusCode, studioResp.Body)
@@ -123,7 +124,7 @@ func runAgentAsk(cmd *cobra.Command, args []string) error {
 
 	create, err := client.PostJSONWithAuth(ctx, fmt.Sprintf("/api/widgets/%d/conversations", *studio.WidgetID), map[string]string{"agent_id": agentID})
 	if err != nil {
-		return agentAskError(1, err)
+		return agentAskRequestError(ctx, err)
 	}
 	if !create.IsSuccess() {
 		return agentAskHTTPError(create.StatusCode, create.Body)
@@ -138,7 +139,7 @@ func runAgentAsk(cmd *cobra.Command, args []string) error {
 
 	sent, err := client.PostJSONWithAuth(ctx, "/api/chat/conversations/"+url.PathEscape(conversation.UUID)+"/messages", map[string]string{"content": args[1]})
 	if err != nil {
-		return agentAskError(1, err)
+		return agentAskRequestError(ctx, err)
 	}
 	if !sent.IsSuccess() {
 		return agentAskHTTPError(sent.StatusCode, sent.Body)
@@ -241,6 +242,18 @@ func pollAgentConversation(ctx context.Context, client *api.Client, id, agentID 
 
 func agentAskError(code int, err error) error         { return &ExitError{Code: code, Err: err} }
 func agentAskHTTPError(status int, body []byte) error { return agentAskHTTPErrorValue(status, body) }
+
+// A timeout is a distinct user-visible outcome even when it happens while
+// Studio is still creating the conversation or accepting the message. Keep
+// that consistent with the polling timeout instead of reporting a generic
+// request failure (exit 1).
+func agentAskRequestError(ctx context.Context, err error) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		return &ExitError{Code: 3, Err: fmt.Errorf("agent ask timed out")}
+	}
+	return agentAskError(1, err)
+}
+
 func agentAskHTTPErrorValue(status int, body []byte) error {
 	code := 2
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
