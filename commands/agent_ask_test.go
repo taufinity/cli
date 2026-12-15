@@ -51,12 +51,12 @@ func agentAskServer(t *testing.T, status string, cost any, withAgents bool) *htt
 	return s
 }
 
-func executeAgentAskTest(t *testing.T, serverURL, agent, format string) (int, string) {
+func executeAgentAskTestWithTimeout(t *testing.T, serverURL, agent, format string, timeout time.Duration) (int, string) {
 	t.Helper()
 	var out bytes.Buffer
 	rootCmd.SetOut(&out)
 	t.Cleanup(func() { rootCmd.SetOut(nil); rootCmd.SetErr(nil) })
-	flagAPIURL, flagOrg, flagFormat, agentAskTimeout = serverURL, "12", format, 5*time.Second
+	flagAPIURL, flagOrg, flagFormat, agentAskTimeout = serverURL, "12", format, timeout
 	cfg = nil
 	rootCmd.SetArgs([]string{"--api-url", serverURL, "agent", "ask", agent, "question", "--format", format})
 	err := rootCmd.Execute()
@@ -67,6 +67,10 @@ func executeAgentAskTest(t *testing.T, serverURL, agent, format string) (int, st
 		return e.Code, out.String()
 	}
 	return 1, out.String()
+}
+
+func executeAgentAskTest(t *testing.T, serverURL, agent, format string) (int, string) {
+	return executeAgentAskTestWithTimeout(t, serverURL, agent, format, 5*time.Second)
 }
 
 func TestAgentAsk(t *testing.T) {
@@ -125,9 +129,35 @@ func TestAgentAskJSON(t *testing.T) {
 					t.Errorf("missing JSON key %q", key)
 				}
 			}
+			if got["answer"] != "The answer" {
+				t.Errorf("answer = %#v, want The answer", got["answer"])
+			}
+			if got["status"] != "answered" {
+				t.Errorf("status = %#v, want answered", got["status"])
+			}
+			if got["tokens"] != float64(42) {
+				t.Errorf("tokens = %#v, want 42", got["tokens"])
+			}
+			sources, ok := got["sources"].([]any)
+			if !ok || len(sources) != 1 || sources[0].(map[string]any)["title"] != "Invoices" {
+				t.Errorf("sources = %#v, want one Invoices source", got["sources"])
+			}
 			if tc.cost == nil && got["cost"] != nil {
 				t.Errorf("cost = %#v, want null", got["cost"])
 			}
+			if tc.cost != nil && got["cost"] != float64(0.125) {
+				t.Errorf("cost = %#v, want 0.125", got["cost"])
+			}
 		})
+	}
+}
+
+func TestAgentAskTimeout(t *testing.T) {
+	t.Setenv("TAUFINITY_ADMIN_TOKEN", "test-token")
+	s := agentAskServer(t, "running", 0.125, true)
+	defer s.Close()
+	code, _ := executeAgentAskTestWithTimeout(t, s.URL, "ag_4", "table", 10*time.Millisecond)
+	if code != 3 {
+		t.Fatalf("exit code = %d, want 3", code)
 	}
 }

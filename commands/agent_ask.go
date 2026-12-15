@@ -132,6 +132,9 @@ func runAgentAsk(cmd *cobra.Command, args []string) error {
 	if err := json.Unmarshal(create.Body, &conversation); err != nil || conversation.UUID == "" {
 		return agentAskError(2, fmt.Errorf("Studio did not return a conversation"))
 	}
+	if conversation.Agent == nil || !sameAgentID(conversation.Agent.AgentID, agentID) {
+		return agentAskError(2, fmt.Errorf("Studio returned a conversation for a different agent; nothing was sent"))
+	}
 
 	sent, err := client.PostJSONWithAuth(ctx, "/api/chat/conversations/"+url.PathEscape(conversation.UUID)+"/messages", map[string]string{"content": args[1]})
 	if err != nil {
@@ -177,7 +180,7 @@ func runAgentAsk(cmd *cobra.Command, args []string) error {
 func resolveAgent(value string, agents []agentStudioItem) (string, error) {
 	value = strings.TrimSpace(value)
 	for _, a := range agents {
-		if a.AgentID == value || strings.TrimPrefix(a.AgentID, "ag_") == strings.TrimPrefix(value, "ag_") {
+		if sameAgentID(a.AgentID, value) {
 			return a.AgentID, nil
 		}
 	}
@@ -194,6 +197,11 @@ func resolveAgent(value string, agents []agentStudioItem) (string, error) {
 		return "", fmt.Errorf("agent %q was not found", value)
 	}
 	return found, nil
+}
+
+func sameAgentID(a, b string) bool {
+	return strings.TrimPrefix(strings.TrimSpace(a), "ag_") != "" &&
+		strings.TrimPrefix(strings.TrimSpace(a), "ag_") == strings.TrimPrefix(strings.TrimSpace(b), "ag_")
 }
 
 func pollAgentConversation(ctx context.Context, client *api.Client, id, agentID string) (agentAskResult, error) {
@@ -215,7 +223,7 @@ func pollAgentConversation(ctx context.Context, client *api.Client, id, agentID 
 				continue
 			}
 			a := m.AgentAnswer
-			if a.AgentID != "" && strings.TrimPrefix(a.AgentID, "ag_") != strings.TrimPrefix(agentID, "ag_") {
+			if a.AgentID != "" && !sameAgentID(a.AgentID, agentID) {
 				continue
 			}
 			if a.Status == "queued" || a.Status == "running" {
