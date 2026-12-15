@@ -28,8 +28,8 @@ func bridgeCall(t *testing.T, in interface{ Write([]byte) (int, error) }, out *t
 func TestMCPReviewLocalChanges(t *testing.T) {
 	startBridge := func(t *testing.T, studio *fakeStudio) (*mockUpstream, interface{ Write([]byte) (int, error) }, *threadSafeBuffer) {
 		t.Helper()
-		resetGlobals(t)
 		previousAPIURL := flagAPIURL
+		resetGlobals(t)
 		t.Cleanup(func() {
 			flagAPIURL = previousAPIURL
 			auth.UseAPIURL("")
