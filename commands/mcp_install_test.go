@@ -45,6 +45,7 @@ func resetGlobals(t *testing.T) {
 	t.Helper()
 	flagAPIURL = ""
 	flagSite = ""
+	flagEnv = ""
 	flagOrg = ""
 	flagFormat = "table"
 	flagQuiet = false
@@ -56,6 +57,10 @@ func resetGlobals(t *testing.T) {
 	flagMCPInstallTransport = ""
 	flagMCPUninstallClient = "claude-desktop"
 	flagMCPUninstallLabel = "taufinity-studio"
+	flagMCPStdioTimeout = 300 * time.Second
+	flagMCPStdioMaxFrameBytes = defaultMaxFrameBytes
+	flagMCPRepairPrompt = false
+	flagMCPRepairWait = 0
 	auth.UseAPIURL("")
 }
 

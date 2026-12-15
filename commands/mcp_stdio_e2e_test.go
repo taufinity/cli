@@ -34,7 +34,8 @@ func runBinary(t *testing.T, cmd *exec.Cmd) {
 }
 
 // buildTestBinary compiles the taufinity binary into a temp directory and
-// returns the path. Skips the test if the build fails (e.g. no Go toolchain).
+// returns the path. A build failure is a test failure: silently skipping it
+// can make a later assertion report a misleading, unrelated error.
 func buildTestBinary(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -47,7 +48,7 @@ func buildTestBinary(t *testing.T) string {
 	cmd := exec.Command("go", "build", "-o", out, "./cmd/taufinity")
 	cmd.Dir = filepath.Join(rootDir(t), ".")
 	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Skipf("could not build taufinity binary: %v\n%s", err, output)
+		t.Fatalf("could not build taufinity binary: %v\n%s", err, output)
 	}
 	return out
 }

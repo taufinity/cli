@@ -17,6 +17,13 @@ import (
 // logged-in user without touching anything real.
 func isolateCredentials(t *testing.T) {
 	t.Helper()
+	// This helper owns the credential host for the test. Do not let a previous
+	// test's --api-url selection decide which credentials file gets seeded.
+	// auth.UseAPIURL has no getter; isolateCredentials always restores the
+	// package to its neutral production selection, which is the only selection
+	// needed before withTestAPIURL binds the test server below.
+	auth.UseAPIURL("")
+	t.Cleanup(func() { auth.UseAPIURL("") })
 	testhome.Set(t, t.TempDir())
 	creds := &auth.Credentials{
 		AccessToken:          "test-access-token",
@@ -79,7 +86,10 @@ func TestRunAuthElevate_BackupCodeFlag_SendsBackupCodeNotTOTP(t *testing.T) {
 
 	elevationTTL = "16h"
 	elevationBackupCode = "aaaaaaaa-bbbbbbbb"
-	defer func() { elevationBackupCode = "" }()
+	t.Cleanup(func() {
+		elevationTTL = authElevateCmd.Flags().Lookup("ttl").DefValue
+		elevationBackupCode = ""
+	})
 
 	if err := runAuthElevate(authElevateCmd, nil); err != nil {
 		t.Fatalf("runAuthElevate: %v", err)
