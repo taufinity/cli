@@ -141,6 +141,8 @@ func runMCPStdio(cmd *cobra.Command, args []string) error {
 	if lf, err := openMCPLogFile(); err == nil {
 		defer lf.Close()
 		stderr = io.MultiWriter(os.Stderr, lf)
+		previousLogger := slog.Default()
+		defer slog.SetDefault(previousLogger)
 		slog.SetDefault(slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	}
 

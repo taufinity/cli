@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/taufinity/cli/internal/auth"
 )
 
 // bridgeCall sends one frame and returns the decoded response line.
@@ -26,7 +28,12 @@ func bridgeCall(t *testing.T, in interface{ Write([]byte) (int, error) }, out *t
 func TestMCPReviewLocalChanges(t *testing.T) {
 	startBridge := func(t *testing.T, studio *fakeStudio) (*mockUpstream, interface{ Write([]byte) (int, error) }, *threadSafeBuffer) {
 		t.Helper()
+		previousAPIURL := flagAPIURL
 		resetGlobals(t)
+		t.Cleanup(func() {
+			flagAPIURL = previousAPIURL
+			auth.UseAPIURL("")
+		})
 		useAPIKey(t)
 		dir := newReviewTestRepo(t)
 		wd, _ := os.Getwd()
