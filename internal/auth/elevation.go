@@ -79,10 +79,50 @@ func LoadElevationToken() (token string, sessionID uint, expiresAt time.Time, er
 	return et.Token, et.SessionID, et.ExpiresAt, nil
 }
 
+// LoadLegacyElevationToken reads an elevation stored by a CLI from before the
+// host was recorded: elevation.token without a host. Such a file may have been
+// issued by any Studio host (old CLIs used one file for all), so it is only
+// used to revoke it, never sent as an elevation. Returns ("", 0, nil) when
+// there is none.
+func LoadLegacyElevationToken() (token string, sessionID uint, err error) {
+	data, err := os.ReadFile(ElevationTokenPathFor(""))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", 0, nil
+		}
+		return "", 0, fmt.Errorf("read elevation token: %w", err)
+	}
+	var et ElevationToken
+	if err := json.Unmarshal(data, &et); err != nil {
+		return "", 0, fmt.Errorf("corrupt elevation token: %w", err)
+	}
+	if et.Host != "" {
+		return "", 0, nil
+	}
+	return et.Token, et.SessionID, nil
+}
+
+// RemoveLegacyElevationToken deletes elevation.token only while it is still
+// the legacy (host-less) file, so it never removes a production elevation
+// saved in the new format meanwhile.
+func RemoveLegacyElevationToken() error {
+	if tok, _, err := LoadLegacyElevationToken(); err != nil || tok == "" {
+		return err
+	}
+	err := os.Remove(ElevationTokenPathFor(""))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
 // LiveElevationToken returns the current host's elevation token when it has
 // not expired, else "". Errors read as no elevation: callers send it as an
 // optional extra, and the server decides.
 func LiveElevationToken() string {
+	if !SafeForCredentials(apiURLOrDefault(currentURL())) {
+		return ""
+	}
 	token, _, expiresAt, err := LoadElevationToken()
 	if err != nil || token == "" || !time.Now().Before(expiresAt) {
 		return ""
@@ -117,4 +157,12 @@ func hostFileKey(apiURL string) string {
 		return ""
 	}
 	return strings.TrimSuffix(strings.TrimPrefix(name, "credentials-"), ".json")
+}
+
+// apiURLOrDefault is apiURL, or production's URL when unset.
+func apiURLOrDefault(apiURL string) string {
+	if strings.TrimSpace(apiURL) == "" {
+		return "https://" + DefaultHost
+	}
+	return apiURL
 }

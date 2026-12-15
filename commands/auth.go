@@ -297,12 +297,26 @@ func runAuthRevokeElevation(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("load elevation token: %w", err)
 	}
+	legacy := false
 	if token == "" {
-		fmt.Println("No elevation token found.")
-		return nil
+		// An elevation saved by a CLI from before elevations were kept per
+		// host is no longer used, but it can still be live on the server
+		// that issued it: revoke it there too. Which server that was is not
+		// recorded, so try this one and say so.
+		token, sessionID, err = auth.LoadLegacyElevationToken()
+		if err != nil {
+			return fmt.Errorf("load elevation token: %w", err)
+		}
+		if token == "" {
+			fmt.Println("No elevation token found.")
+			return nil
+		}
+		legacy = true
+		fmt.Fprintf(os.Stderr, "Found an elevation saved by an older CLI (server not recorded); revoking it on %s.\n", GetAPIURL())
 	}
 
-	// Revoke server-side first using the elevation token as bearer.
+	// Revoke server-side first using the elevation token as bearer
+	// (DELETE /api/auth/cli-elevate/{id}).
 	client := api.New(GetAPIURL())
 	client.SetDebug(IsDebug())
 	client.SetAuth(token)
@@ -310,17 +324,24 @@ func runAuthRevokeElevation(cmd *cobra.Command, args []string) error {
 	resp, err := client.DeleteWithAuth(context.Background(),
 		fmt.Sprintf("/api/auth/cli-elevate/%d", sessionID))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: server-side revoke failed: %v — local token NOT removed.\n", err)
+		fmt.Fprintf(os.Stderr, "Warning: server-side revoke failed: %v; local token NOT removed.\n", err)
 		return fmt.Errorf("server-side revoke failed, local token kept")
 	}
 	if resp.StatusCode != 204 && resp.StatusCode != 200 {
-		fmt.Fprintf(os.Stderr, "Warning: server returned %d: %s — local token NOT removed.\n",
+		if legacy && (resp.StatusCode == 401 || resp.StatusCode == 404) {
+			fmt.Fprintln(os.Stderr, "This server did not issue that elevation. If it came from staging, run: taufinity --env staging auth revoke-elevation")
+		}
+		fmt.Fprintf(os.Stderr, "Warning: server returned %d: %s; local token NOT removed.\n",
 			resp.StatusCode, string(resp.Body))
 		return fmt.Errorf("server revoke returned %d", resp.StatusCode)
 	}
 
 	// Remove local token only after server confirms.
-	if err := auth.RemoveElevationToken(); err != nil {
+	remove := auth.RemoveElevationToken
+	if legacy {
+		remove = auth.RemoveLegacyElevationToken
+	}
+	if err := remove(); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: failed to remove local elevation token: %v\n", err)
 	}
 	fmt.Println("Elevation revoked.")

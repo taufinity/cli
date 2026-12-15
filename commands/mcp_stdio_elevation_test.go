@@ -124,7 +124,9 @@ func TestCLIBinary_MCPStdioCarriesElevation(t *testing.T) {
 			defer cancel()
 			frame := `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}` + "\n"
 			cmd := exec.CommandContext(ctx, binary, "mcp", "stdio")
-			cmd.Env = append(filteredEnv(), testhome.Env(home)...)
+			// No detached repair-prompt child: it writes into home after the
+			// bridge exits and races the temp dir clean-up.
+			cmd.Env = append(append(filteredEnv(), testhome.Env(home)...), "TAUFINITY_NO_REPAIR_PROMPT=1")
 			cmd.Stdin = bytes.NewReader([]byte(frame))
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr

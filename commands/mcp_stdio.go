@@ -512,6 +512,11 @@ func RunStdioBridge(ctx context.Context, cfg StdioBridgeConfig) error {
 	if cfg.UpstreamURL == "" {
 		return fmt.Errorf("upstream URL required")
 	}
+	// The bridge sends the login token on every request, and the elevation
+	// when there is one: never over plain http to another machine.
+	if !auth.SafeForCredentials(cfg.UpstreamURL) {
+		return auth.ErrInsecureTransport(cfg.UpstreamURL)
+	}
 	if cfg.Stdin == nil {
 		cfg.Stdin = os.Stdin
 	}
