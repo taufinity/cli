@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/taufinity/cli/internal/auth"
 	"github.com/taufinity/cli/internal/cfaccess"
 )
 
@@ -116,6 +117,9 @@ func (c *Client) postStream(ctx context.Context, path string, body []byte, repla
 func (c *Client) doStream(hc *http.Client, req *http.Request, scheme string, bodyLen int) (*http.Response, error) {
 	if c.log != nil {
 		c.log.Debug("→ request", "method", req.Method, "url", req.URL.String(), "auth", scheme+" (redacted)", "body_bytes", bodyLen)
+	}
+	if !auth.SafeForCredentials(req.URL.String()) {
+		return nil, auth.ErrInsecureTransport(req.URL.String())
 	}
 	resp, err := hc.Do(req)
 	if err != nil {

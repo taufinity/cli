@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -720,4 +721,24 @@ func bindTestHost(t *testing.T, url string) {
 	t.Helper()
 	auth.UseAPIURL(url)
 	t.Cleanup(func() { auth.UseAPIURL("") })
+}
+
+// Credentials are stored per host, not per scheme: --api-url
+// http://studio.taufinity.io would read production's tokens. The client must
+// refuse to send them unencrypted to another machine.
+func TestClientRefusesCredentialsOverPlainHTTP(t *testing.T) {
+	testhome.Set(t, t.TempDir())
+	t.Cleanup(func() { auth.UseAPIURL("") })
+	auth.UseAPIURL("http://studio.taufinity.io")
+	creds := &auth.Credentials{
+		AccessToken: "prod-access", RefreshToken: "prod-refresh",
+		AccessTokenExpiresAt: time.Now().Add(time.Hour), ExpiresAt: time.Now().Add(time.Hour),
+	}
+	if err := creds.Save(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := New("http://studio.taufinity.io").GetWithAuth(context.Background(), "/api/users/me")
+	if err == nil || !strings.Contains(err.Error(), "plain http") {
+		t.Fatalf("err = %v, want a refusal to send credentials over plain http", err)
+	}
 }

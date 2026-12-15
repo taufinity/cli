@@ -329,6 +329,12 @@ func (c *Client) send(req *http.Request, expectJSON bool) (*httpclient.Response,
 
 // sendVia is send over a given client (the refresh uses its own, see Client).
 func (c *Client) sendVia(hc *httpclient.Client, req *http.Request, expectJSON bool) (*httpclient.Response, error) {
+	// Every request of this client is to Studio and most carry a token (in a
+	// header, or the refresh token in the body): never over plain http to
+	// another machine.
+	if !auth.SafeForCredentials(req.URL.String()) {
+		return nil, auth.ErrInsecureTransport(req.URL.String())
+	}
 	resp, err := hc.Do(req)
 	if expectJSON && resp != nil {
 		if htmlErr := jsonresp.Check(req.URL.String(), resp.StatusCode, resp.Headers.Get("Content-Type"), resp.Body); htmlErr != nil {
