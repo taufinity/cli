@@ -116,10 +116,17 @@ func (r *bannerReport) chargeText() string {
 		return ""
 	}
 	hm := until.Local().Format("15:04")
-	if r.Charge.Credits == 1 {
-		return "1 credit voor deze template, sessie tot " + hm
+	if r.Charge.Credits > 0 {
+		return creditsText(r.Charge.Credits) + " voor deze template, sessie tot " + hm
 	}
 	return "binnen de sessie tot " + hm + ", geen extra credit"
+}
+
+func creditsText(n int) string {
+	if n == 1 {
+		return "1 credit"
+	}
+	return fmt.Sprintf("%d credits", n)
 }
 
 // bannerResult is one successful fill: the report and the folder it was
@@ -141,13 +148,44 @@ type bannerSource struct {
 	Say        func(line string) // prints the charge line; nil = Print
 	mu         sync.Mutex
 	lastCharge string
+	credits    int  // what Studio booked for all fills of this run together
+	charged    bool // Studio reported a charge at least once, 0 credits included
 }
 
-// noteCharge prints the charge line, but only when it differs from the last
+// UsageText is the line at the end of a preview: the credits Studio reported
+// for the fills of this run, never an estimate, and how many real renders were
+// made on top (their price is not in Studio's answer).
+func (s *bannerSource) UsageText(renders int) string {
+	s.mu.Lock()
+	credits, charged := s.credits, s.charged
+	s.mu.Unlock()
+	text := "Verbruikt in deze sessie: "
+	switch {
+	case !charged:
+		text += "onbekend, Studio meldde geen credits"
+	case credits == 0:
+		text += "0 credits, je zat nog in een betaald uur"
+	default:
+		text += creditsText(credits) + " voor de preview"
+	}
+	switch {
+	case renders == 1:
+		text += "; plus 1 echte render tegen de normale prijs"
+	case renders > 1:
+		text += fmt.Sprintf("; plus %d echte renders tegen de normale prijs", renders)
+	}
+	return text + "."
+}
+
+// noteCharge adds the charge to the total of this run and prints the charge line, but only when it differs from the last
 // one printed: a refresh inside the session stays quiet.
 func (s *bannerSource) noteCharge(rep *bannerReport) {
 	text := rep.chargeText()
 	s.mu.Lock()
+	if rep != nil && rep.Charge != nil {
+		s.charged = true
+		s.credits += rep.Charge.Credits
+	}
 	changed := text != "" && text != s.lastCharge
 	if changed {
 		s.lastCharge = text

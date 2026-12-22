@@ -154,6 +154,9 @@ func (s *bannerServer) handleRender(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if s.Renderer.Sent == nil {
+		s.Renderer.Sent = &s.rendersStarted
+	}
 	out, err := s.Renderer.Render(ctx, rep, in.Row, in.Format, file)
 	if err != nil {
 		var re *renderError
@@ -171,6 +174,7 @@ func (s *bannerServer) handleRender(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	s.rendersDone.Add(1)
 	resp := renderResponse{Status: out.Status, Format: out.Format, Bytes: out.Bytes, Notes: out.Notes, JobID: out.JobID}
 	if out.File != "" {
 		s.renderMu.Lock()

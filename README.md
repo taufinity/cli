@@ -73,6 +73,14 @@ TAUFINITY_NO_UPDATE_CHECK=1 taufinity ...       # one-off
 taufinity config set update_check false         # permanent
 ```
 
+**Blijft de melding staan na een update?** Dan draai je nog een oudere versie. De melding
+noemt links de versie die je nu draait; is dat niet de nieuwste, dan staat er een tweede
+`taufinity` op je computer die eerder wordt gevonden. `which -a taufinity` (Windows:
+`where taufinity`) toont ze allemaal: verwijder de oude, of werk hem bij met
+`taufinity update`. Versies tot en met v0.6.29 toonden de melding ook onterecht op de
+nieuwste release; vanaf v0.6.30 is dat verholpen. Wie de nieuwste release draait krijgt
+geen melding, ook niet met een oud antwoord in `~/.config/taufinity/update-check.json`.
+
 #### Opt-in automatic updates
 
 To have taufinity update itself automatically whenever a newer version is available, opt in once:
@@ -390,12 +398,12 @@ een tabblad opent volgt één vulling. De eerste vulling bij het starten blijft 
 minuten vanaf de eerste keer invullen; opslaan daarna in dat uur kost niets. Na elke
 keer invullen toont de terminal de stand ("1 credit voor deze template, sessie tot
 17:46" of "binnen de sessie tot 17:46, geen extra credit"), en de pagina toont dezelfde
-tekst. De tijd is lokale tijd.
+tekst. De tijd is lokale tijd. Alle vragen over verbruik: [Credits bij preview](#credits-bij-preview).
 
 **`.taufinity/preview.json`.** Bij het eerste gebruik maakt het commando in de
 sjabloonmap `.taufinity/preview.json` met een willekeurige `template_key`. Laat dit
-bestand staan, dan blijft de sleutel gelijk en telt een nieuwe sessie niet dubbel. Er
-staat geen geheim in. De map `.taufinity/` gaat nooit mee in de zip naar Studio, en
+bestand staan, dan blijft de sleutel gelijk en telt een nieuwe sessie niet dubbel. Ook je
+bevestiging voor echte renders en de gekozen organisatie staan erin. Er staat geen geheim in. De map `.taufinity/` gaat nooit mee in de zip naar Studio, en
 heeft een eigen `.gitignore`, zodat hij ook niet in git belandt. De sleutel hoort bij de map: het bestand onthoudt welke map, als code (geen pad
 of gebruikersnaam). Een gekopieerde of verplaatste map, of een nieuwe clone op een
 andere plek, krijgt daarom een eigen sleutel en daarmee een eigen sessie van 1 credit.
@@ -403,6 +411,123 @@ andere plek, krijgt daarom een eigen sleutel en daarmee een eigen sessie van 1 c
 **Opslag.** Studio bewaart het sjabloon zelf nooit: het leeft alleen in het geheugen
 voor de duur van één verzoek. Bewaard blijft alleen de regel voor de afrekening
 (organisatie, ontwikkelaar, sleutel, credits, tijd).
+
+**Organisatie.** Kies je er een met `--org <id>` of `TAUFINITY_ORG`, dan onthoudt het
+commando die voor deze map zodra Studio hem accepteert. Een volgende `taufinity preview`
+in die map gebruikt hem zonder te vragen, ook na het vernieuwen van je login. De volgorde
+is: `--org`, `TAUFINITY_ORG`, onthouden voor deze map, `taufinity org use`, de organisatie
+van je login. Kies je later een andere met `taufinity org use`, dan geldt die. Weigert
+Studio de onthouden organisatie, dan wist het commando de keuze en zegt het hoe je een
+andere kiest. Andere commando's gebruiken deze keuze niet. Opnieuw inloggen is alleen nodig
+als je login zelf is ingetrokken of verlopen; het toegangstoken vernieuwt vanzelf.
+
+### Credits bij preview
+
+**Wat kost wat?**
+
+| Wat | Kosten | Code |
+|---|---|---|
+| Eerste keer invullen van een sjabloonmap | 1 credit, daarmee start een uur | `noteCharge(rep *bannerReport)` (commands/preview_fill.go:182) |
+| Opnieuw invullen binnen dat uur (opslaan) | 0 credits | `chargeText() string` (commands/preview_fill.go:110) |
+| Eerste wijziging na dat uur | 1 credit, een nieuw uur | `sessie verlopen` (commands/preview_page.html:371) |
+| Opslaan zonder open browsertabblad | niets, er wordt niet ingevuld | `Changed(ctx context.Context)` (commands/preview_watch.go:349) |
+| De pagina herladen of een andere regel kiezen | niets, dat blijft lokaal | `handleState(w http` (commands/preview_server.go:361) |
+| `--init` | telt als een keer invullen | `runBannerInit(ctx context.Context` (commands/preview.go:327) |
+| Knop "Echte render" | de normale prijs, los van het uur | `handleRender(w http` (commands/preview_render_server.go:119) |
+
+Het uur geldt per ontwikkelaar en per sjabloonmap: de map stuurt zijn eigen sleutel mee
+(`templateKeyFor(dir string)` (commands/preview_key.go:80)). Studio beslist wat er wordt
+geboekt en tot wanneer het uur loopt; de CLI toont dat antwoord en rekent zelf niets uit.
+
+**Waar zie ik het?**
+
+- In de terminal na het invullen: "1 credit voor deze template, sessie tot 17:46"
+  (`chargeText() string` (commands/preview_fill.go:110)).
+- Rechtsboven op de previewpagina, met dezelfde tekst (`function renderCharge()` (commands/preview_page.html:366)).
+- In de terminal als je stopt: "Verbruikt in deze sessie: 1 credit voor de preview."
+  Dat is alles wat Studio voor deze run meldde (`UsageText(renders int)` (commands/preview_fill.go:158)). Echte
+  renders staan er als aantal bij, want hun prijs zit niet in het antwoord van Studio.
+- **Verbruikspagina in Studio:** die is er niet voor deze credits (nagekeken in december 2026).
+- **Totaal van je organisatie:** dat tonen de CLI en de previewpagina niet. Studio stuurt bij
+  het invullen alleen de credits van die ene keer en de eindtijd van het uur mee
+  (`type bannerCharge struct` (commands/preview_fill.go:92)). Wil je het totaal weten, vraag het
+  je contactpersoon bij Taufinity.
+
+Sla je op terwijl een vulling nog loopt, dan breekt het commando die af. Had Studio daar al
+een credit voor geboekt, dan ontbreekt die in de regel aan het eind; de boeking van Studio
+is leidend.
+
+**Loopt de teller door?** Nee. Er loopt geen teller: alleen invullen kost iets, tijd niet.
+
+| Situatie | Wat er gebeurt | Code |
+|---|---|---|
+| Ctrl+C | Het commando stopt, ruimt op en toont het verbruik. Het betaalde uur blijft geldig: start je binnen dat uur opnieuw in dezelfde map, dan kost dat niets. | `previewStopSignals() []os.Signal` (commands/preview.go:187) |
+| Terminal gesloten | Hetzelfde als Ctrl+C, je ziet de laatste regel alleen niet meer. Er wordt niets meer ingevuld. | `syscall.SIGHUP)` (commands/preview.go:189) |
+| Geen Ctrl+C, je laat het aanstaan | Zonder wijziging wordt er niets ingevuld en dus niets geboekt, ook niet na het uur. | `watchBanner(ctx context.Context` (commands/preview_watch.go:120) |
+| Slaapstand, wakker binnen het uur | De preview gaat verder; opslaan is gratis tot de getoonde tijd. Het uur stond niet stil. | `session_until` (commands/preview_fill.go:94) |
+| Slaapstand, wakker na het uur | Er is niets bijgekomen. De pagina zegt binnen 20 seconden "sessie verlopen"; pas de eerste wijziging daarna kost 1 credit. | `setInterval(function () { if (state && state.report) renderCharge()` (commands/preview_page.html:378) |
+| Bestand gewijzigd zonder tabblad | Eén vulling zodra er weer een tabblad opent. | `TabConnected(ctx context.Context)` (commands/preview_watch.go:366) |
+
+### Grenzen in de preview
+
+Er is geen maximum per lokaal bestand: alleen de map als geheel telt. Aan externe
+adressen stelt de CLI zelf geen grens: ze haalt ze niet op, je browser doet dat.
+
+| Wat | Grens in de preview | Waar het vandaan komt | Verschil met een batch in de Product Layer (standaardprofiel) |
+|---|---|---|---|
+| Lokaal bestand: beeld, audio, video | geen eigen maximum, telt mee in de 32 MB van de map | `CreateZipWithOptions(ctx, dir` (commands/preview_fill.go:210) | batch: beeld en audio 25 MB, video 25 MB per bestand |
+| Hele sjabloonmap, ingepakt | 32 MB | `bannerMaxZip` (commands/preview_fill.go:30) | strenger: batch neemt een sjabloon-ZIP tot 50 MB |
+| Aantal bestanden in de map | 5.000 | `bannerMaxZipFiles` (commands/preview_fill.go:34) | bepaalt de render-kant |
+| Regels per preview | 50 | `bannerMaxRows` (commands/preview_data.go:15) | bepaalt de render-kant |
+| Alle bestanden van een regel samen | geen aparte grens | `bannerMaxAnswerBody` (commands/preview_fill.go:35) geldt voor alle regels samen | batch: 100 MB per regel |
+| Antwoord van Studio, ingepakt | 64 MB voor alle regels samen | `bannerMaxAnswerBody` (commands/preview_fill.go:35) | geldt alleen voor de preview |
+| Antwoord uitgepakt | 512 MB samen, 128 MB per bestand, 5.000 bestanden | `bannerMaxUnpack` (commands/preview_fill.go:31), `bannerMaxOneFile` (commands/preview_fill.go:32), `bannerMaxAnswerFile` (commands/preview_fill.go:36) | geldt alleen voor de preview |
+| Rapport in het antwoord (`report.json`) | 4 MB | `bannerMaxReport` (commands/preview_fill.go:37) | geldt alleen voor de preview |
+| Regels in dat rapport | 60 | `bannerMaxReportRows` (commands/preview_fill.go:38) | geldt alleen voor de preview |
+| Afmeting van de banner | 4096 x 4096 | `bannerMaxDim` (commands/preview_fill.go:39) | bepaalt de render-kant |
+| Tijd voor één keer invullen | 60 seconden | `60*time.Second` (internal/api/client.go:80) | bepaalt de render-kant |
+| Opnieuw proberen na een 502, 503 of 504 | één keer, na de wachttijd die Studio vraagt, hooguit 30 seconden | `cfg.MaxBackoff = 30 * time.Second` (internal/api/client.go:92) | bepaalt de render-kant |
+| Pauze na een 429 of 503 | wat Studio vraagt, hooguit 30 seconden | `httpclient.RetryAfter(hdr` (commands/preview_fill.go:260) | bepaalt de render-kant |
+| Login vernieuwen | 20 seconden per poging | `cfg.Timeout = 20 * time.Second` (internal/api/client.go:143) | geldt alleen voor de CLI |
+| Tijd voor een echte render | 5,5 minuut | `bannerRenderClientTimeout` (commands/preview.go:141) | bepaalt de render-kant |
+| Echte render: sjabloonmap omhoog, bestand terug | 32 MB en 5.000 bestanden omhoog, 64 MB terug | `MaxBytes: bannerMaxZip` (commands/preview_render.go:134), `PreviewMaxResponse = 64` (internal/api/client.go:72) | strenger: batch neemt een sjabloon-ZIP tot 50 MB |
+| Mappen die worden bewaakt | 2.000 | `bannerMaxWatchDirs = 2000` (commands/preview_watch.go:56) | geldt alleen voor de preview |
+| Bestanden die elke 2 seconden worden nagekeken | 5.000 | `bannerPollMaxFiles = 5000` (commands/preview_watch.go:65) | geldt alleen voor de preview |
+| Extern adres: grootte per bestand | geen grens in de CLI; het bestand komt niet langs de CLI maar rechtstreeks in het frame | `sandbox="allow-scripts"` (commands/preview_page.html:145) | batch: beeld en audio 25 MB, video 25 MB, 100 MB per regel |
+| Extern adres: time-out | geen time-out in de CLI; wanneer je browser opgeeft, ligt hier niet vast | `sandbox="allow-scripts"` (commands/preview_page.html:145) | bepaalt de render-kant |
+| Extern adres: toegestane hosts | de CLI heeft geen lijst en controleert het adres niet; of een host echt laadt, ligt hier niet vast | `WriteField("rows"` (commands/preview_fill.go:245) stuurt de waarde ongewijzigd door | bepaalt de render-kant |
+| Extern adres tijdens invullen of een echte render | de CLI haalt niets op en stuurt het adres als tekst mee | `WriteField("rows"` (commands/preview_fill.go:245) | bepaalt de render-kant |
+
+De batchgrenzen staan niet in deze code; ze zijn overgenomen uit het standaardprofiel van
+de Product Layer. Een groot extern bestand kan dus in de preview werken en in een batch
+worden geweigerd. Dat de CLI geen host tegenhoudt, betekent niet dat elke host werkt: je
+browser of de andere server kan een bestand weigeren. De banner draait in een sandbox, dus
+een extern lettertype of een `fetch` werkt alleen als die server dat toestaat (CORS). Welke
+hosts een render of batch toestaat, bepaalt de render-kant.
+
+### Waarschuwingen in de preview
+
+**De preview toont de banner altijd, ook met waarschuwingen.** Een waarschuwing houdt niets
+tegen. Alleen een regel die niet kan worden ingevuld heeft geen banner: daar staat dan de
+fout met bestand en regelnummer, en "Deze regel kan niet worden gevuld." (`function renderSingle()` (commands/preview_page.html:280)).
+
+**Waar staan ze?** Onder de banner in het **Veldrapport**, onder het kopje
+**Waarschuwingen** (`"Waarschuwingen", row.warnings` (commands/preview_page.html:357)). De tekst komt letterlijk van
+Studio (`json:"warnings"` (commands/preview_fill.go:83)); de CLI bedenkt, vertaalt of verbergt er
+geen. Ze staan niet in de terminal: die noemt alleen regels die niet gevuld konden worden.
+
+**Externe bestanden**, zoals GSAP van een CDN: de preview laadt ze gewoon in je browser en
+geeft er zelf geen waarschuwing over. Zie je er toch een bij elk extern bestand, dan komt die
+van Studio. Wanneer die verschijnt en of een batch zo'n bestand weigert, bepaalt de
+render-kant. Zeker weten? Zet het bestand in de sjabloonmap en verwijs ernaar met een
+relatief pad, dan hangt de render niet van een andere server af.
+
+**Bij een echte render** toont de pagina het beeld ook als Studio "Niet gehaald" meldt, met
+de opmerkingen erbij (`function showRenderResult(j)` (commands/preview_page.html:589)). Weigert Studio de render,
+dan is er geen beeld en staat de reden er.
+
+**Tijdbalk.** Hoe de tijdbalk een banner verplaatst, en wat er eerder misging, staat in
+[docs/preview-seek.md](docs/preview-seek.md).
 
 ## Code review before you push
 

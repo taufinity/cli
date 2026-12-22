@@ -1,12 +1,15 @@
 package commands
 
 import (
-	"github.com/taufinity/cli/internal/testhome"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/taufinity/cli/internal/testhome"
+	"github.com/taufinity/cli/internal/updatecheck"
 )
 
 func TestBackupBinary_Hardlink(t *testing.T) {
@@ -198,4 +201,36 @@ func TestReplaceBinary(t *testing.T) {
 			t.Error("non-windows must not touch .old")
 		}
 	})
+}
+
+func TestVersionStatus(t *testing.T) {
+	for _, tt := range []struct {
+		current, latest, want string
+		behind                bool
+	}{
+		{"v0.6.32", "v0.6.32", "up to date", false},
+		{"0.6.32", "v0.6.32", "up to date", false},
+		{"v0.6.32-3-gabcdef", "v0.6.32", "up to date", false},
+		{"v0.6.33", "v0.6.32", "up to date", false},
+		{"v0.6.31", "v0.6.32", "behind", true},
+		{"dev", "v0.6.32", "from source", false},
+		{"abc1234 (2026-05-12)", "v0.6.32", "from source", false},
+	} {
+		msg, behind := versionStatus(tt.current, tt.latest)
+		if behind != tt.behind || !strings.Contains(msg, tt.want) {
+			t.Errorf("versionStatus(%q, %q) = %q, %v", tt.current, tt.latest, msg, behind)
+		}
+	}
+}
+
+// After an update the notice must compare with what the update just learned.
+func TestRememberLatestReplacesAnOldAnswer(t *testing.T) {
+	testhome.Set(t, t.TempDir())
+	if err := updatecheck.SaveCache(updatecheck.Cache{LatestVersion: "v0.6.40"}); err != nil {
+		t.Fatal(err)
+	}
+	rememberLatest("v0.6.32")
+	if c := updatecheck.LoadCache(); c.LatestVersion != "v0.6.32" || !c.IsFresh(time.Now(), updatecheck.DefaultCacheMaxAge) {
+		t.Errorf("cache = %+v", c)
+	}
 }

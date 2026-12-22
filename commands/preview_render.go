@@ -13,6 +13,7 @@ import (
 	"net/textproto"
 	"os"
 	"strings"
+	"sync/atomic"
 
 	"github.com/taufinity/cli/internal/api"
 	"github.com/taufinity/cli/internal/archive"
@@ -52,6 +53,10 @@ type renderOutcome struct {
 // bannerRenderer asks Studio for a real render of one row of the template in
 // Dir. Every render uploads the folder anew: the template may have changed.
 type bannerRenderer struct {
+	// Sent counts renders that reached Studio and were not refused: it goes up just before the render
+	// request is sent and back down when Studio refuses it with a 4xx, which charges nothing. What is
+	// left over after a run is a render that may have been charged without its file arriving.
+	Sent     *atomic.Int32
 	Client   *api.Client
 	Dir      string
 	DataFlag string
@@ -229,6 +234,9 @@ func (r *bannerRenderer) Render(ctx context.Context, rep *bannerReport, index in
 	if format == "gif" {
 		req.Frames = renderGIFFrames
 	}
+	if r.Sent != nil {
+		r.Sent.Add(1)
+	}
 	resp, err := r.Client.PostJSONWithAuth(ctx, renderEndpoint, req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -237,6 +245,9 @@ func (r *bannerRenderer) Render(ctx context.Context, rep *bannerReport, index in
 		return nil, renderTransportError("renderen", err)
 	}
 	if resp.StatusCode != http.StatusOK {
+		if r.Sent != nil && resp.StatusCode >= 400 && resp.StatusCode < 500 {
+			r.Sent.Add(-1) // Studio refused it: nothing was rendered or charged
+		}
 		return nil, renderHTTPError("renderen", resp.StatusCode, resp.Body)
 	}
 	var out renderOutcome

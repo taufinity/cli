@@ -109,23 +109,35 @@ func runCheck(cmd *cobra.Command) error {
 		return nil
 	}
 
-	currentVer := current.Version
-	latestVer := rel.TagName
+	rememberLatest(rel.TagName)
 
-	if currentVer == latestVer {
-		Print("taufinity %s is up to date.\n", currentVer)
-		return nil
+	msg, behind := versionStatus(current.Version, rel.TagName)
+	Print("%s\n", msg)
+	if behind {
+		os.Exit(1)
 	}
-
-	// Dev or pseudo-version builds can't be compared to a release tag.
-	if currentVer == "dev" || strings.Contains(currentVer, "(") {
-		Print("taufinity is running from source (%s). Latest release: %s\n", currentVer, latestVer)
-		return nil
-	}
-
-	Print("taufinity is behind: %s → %s. Run: taufinity update\n", currentVer, latestVer)
-	os.Exit(1)
 	return nil
+}
+
+// versionStatus is what `update --check` says about a version. It compares the
+// way the notice after every command does, so the two (and the daily background
+// check, which reads the exit code) never disagree.
+func versionStatus(current, latest string) (msg string, behind bool) {
+	switch {
+	case !updatecheck.IsRelease(current):
+		// Dev or pseudo-version builds can't be compared to a release tag.
+		return fmt.Sprintf("taufinity is running from source (%s). Latest release: %s", current, latest), false
+	case updatecheck.IsNewerVersion(current, latest):
+		return fmt.Sprintf("taufinity is behind: %s → %s. Run: taufinity update", current, latest), true
+	}
+	return fmt.Sprintf("taufinity %s is up to date.", current), false
+}
+
+// rememberLatest stores what GitHub just said is the latest release, so the
+// notice after the next command compares with that and not with an answer from
+// before the update. Best effort: a cache that cannot be written breaks nothing.
+func rememberLatest(tag string) {
+	_ = updatecheck.SaveCache(updatecheck.Cache{CheckedAt: time.Now(), LatestVersion: tag})
 }
 
 func runInstall(cmd *cobra.Command) error {
@@ -139,7 +151,10 @@ func runInstall(cmd *cobra.Command) error {
 	current := buildinfo.FromBuildtime(Version, GitCommit, BuildTime)
 	Print("Updating from %s\n", current.Version)
 
-	if current.Version == rel.TagName {
+	rememberLatest(rel.TagName)
+	// A build from source (v0.6.32-3-gabcdef) reads as its tag for the notice, but it is not the release:
+	// `update` must still install the release for it.
+	if !current.Dirty && !updatecheck.HasDescribeTail(current.Version) && updatecheck.SameVersion(current.Version, rel.TagName) {
 		Print("Already up to date at %s.\n", current.Version)
 		return nil
 	}

@@ -372,3 +372,120 @@ func TestMaybeWarn_NoWriteWhenSuppressed(t *testing.T) {
 func contains(haystack, needle string) bool {
 	return bytes.Contains([]byte(haystack), []byte(needle))
 }
+
+// DSlab feedback of 18 December: the notice stayed after updating.
+func TestNoNoticeOnTheLatestRelease(t *testing.T) {
+	t.Run("no update notice when the running version is the latest release, with or without a v prefix, also with a stale cache", func(t *testing.T) {
+		old := time.Now().Add(-30 * 24 * time.Hour)
+		caches := map[string]Cache{
+			"fresh":                       {CheckedAt: time.Now(), LatestVersion: "v0.6.32"},
+			"fresh, no v":                 {CheckedAt: time.Now(), LatestVersion: "0.6.32"},
+			"stale, this release":         {CheckedAt: old, LatestVersion: "v0.6.32"},
+			"stale, from before updating": {CheckedAt: old, LatestVersion: "v0.6.31"},
+			"failed check":                {CheckedAt: old},
+		}
+		for name, c := range caches {
+			withTempHome(t)
+			if err := SaveCache(c); err != nil {
+				t.Fatal(err)
+			}
+			// v0.6.32-3-gabcdef: built from source, three commits past the release.
+			for _, v := range []string{"v0.6.32", "0.6.32", "v0.6.32-3-gabcdef", "0.6.32-3-gabcdef", "v0.6.32-dirty", "v0.6.32-3-gabcdef-dirty"} {
+				var buf bytes.Buffer
+				if MaybeWarn(&buf, buildinfo.Info{Version: v}, LoadCache(), Options{}) || buf.Len() != 0 {
+					t.Errorf("cache %q, running %s: notice %q", name, v, buf.String())
+				}
+			}
+			// The other way round still warns, or silence would prove nothing.
+			if c.LatestVersion != "" && !MaybeWarn(&bytes.Buffer{}, buildinfo.Info{Version: "v0.6.30"}, LoadCache(), Options{}) {
+				t.Errorf("cache %q: v0.6.30 got no notice", name)
+			}
+		}
+		// A real pre-release is still older than its release.
+		if !IsNewerVersion("v0.6.32-rc1", "v0.6.32") {
+			t.Error("v0.6.32-rc1 must be behind v0.6.32")
+		}
+		if IsNewerVersion("v0.6.33-rc1", "v0.6.32") {
+			t.Error("v0.6.33-rc1 is not behind v0.6.32")
+		}
+	})
+}
+
+func TestSameVersion(t *testing.T) {
+	for _, tt := range []struct {
+		a, b string
+		want bool
+	}{{"v1.2.3", "1.2.3", true}, {"v1.2.3", "v1.2.4", false}, {"v1.2.3-rc1", "v1.2.3", false}, {"dev", "dev", true}, {"dev", "v1.2.3", false}} {
+		if got := SameVersion(tt.a, tt.b); got != tt.want {
+			t.Errorf("SameVersion(%q,%q) = %v", tt.a, tt.b, got)
+		}
+	}
+}
+
+// The same feedback, along the whole path of a command: the version as the build
+// sets it, the cache file as it lies on disk, before and after the refresh.
+func TestNoUpdateNoticeWhenRunningLatest(t *testing.T) {
+	fresh := time.Now().UTC().Format(time.RFC3339)
+	old := time.Now().Add(-30 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	for _, tt := range []struct{ name, version, file, tag string }{
+		{"latest with a v prefix", "v0.6.32", `{"checked_at":"` + fresh + `","latest_version":"v0.6.32"}`, "v0.6.32"},
+		{"latest without a v prefix", "v0.6.32", `{"checked_at":"` + fresh + `","latest_version":"0.6.32"}`, "0.6.32"},
+		{"running without a v prefix", "0.6.32", `{"checked_at":"` + fresh + `","latest_version":"v0.6.32"}`, "v0.6.32"},
+		{"dev suffix", "v0.6.32-3-gabcdef", `{"checked_at":"` + fresh + `","latest_version":"v0.6.32"}`, "v0.6.32"},
+		{"dirty dev suffix", "v0.6.32-3-gabcdef-dirty", `{"checked_at":"` + fresh + `","latest_version":"v0.6.32"}`, "v0.6.32"},
+		{"stale cache file from before the update", "v0.6.32", `{"checked_at":"` + old + `","latest_version":"v0.6.31"}`, "v0.6.32"},
+		{"stale cache file naming this release", "v0.6.32", `{"checked_at":"` + old + `","latest_version":"v0.6.32"}`, "v0.6.32"},
+		{"cache file of an old CLI, with a commit", "v0.6.32", `{"checked_at":"` + fresh + `","latest_sha":"db2c158aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`, "v0.6.32"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			withTempHome(t)
+			if err := os.MkdirAll(filepath.Dir(cachePath()), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(cachePath(), []byte(tt.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			info := buildinfo.Resolve(buildinfo.Inputs{LDFlagVersion: tt.version})
+			silent := func(when string) {
+				t.Helper()
+				var buf bytes.Buffer
+				if MaybeWarn(&buf, info, LoadCache(), Options{}) || buf.Len() != 0 {
+					t.Errorf("%s the refresh: notice %q", when, buf.String())
+				}
+			}
+			silent("before")
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(`{"tag_name":"` + tt.tag + `"}`))
+			}))
+			defer srv.Close()
+			r := &Runner{APIURL: srv.URL, HTTPClient: srv.Client()}
+			r.Start(context.Background())
+			r.Wait(5 * time.Second)
+			if got := LoadCache().LatestVersion; got != tt.tag {
+				t.Fatalf("refresh stored %q, want %q", got, tt.tag)
+			}
+			silent("after")
+
+			// The release before it does get the notice, or silence proves nothing.
+			if !MaybeWarn(&bytes.Buffer{}, buildinfo.Info{Version: "v0.6.31"}, LoadCache(), Options{}) {
+				t.Error("v0.6.31 got no notice")
+			}
+		})
+	}
+}
+
+func TestHasDescribeTail(t *testing.T) {
+	for v, want := range map[string]bool{
+		"v0.6.32":                   false,
+		"0.6.32":                    false,
+		"v0.6.32-rc1":               false,
+		"v0.6.32-3-gabcdef":         true,
+		"v0.6.32-3-gabcdef12-dirty": true,
+		"dev":                       false,
+	} {
+		if got := HasDescribeTail(v); got != want {
+			t.Errorf("HasDescribeTail(%q) = %v, want %v", v, got, want)
+		}
+	}
+}
