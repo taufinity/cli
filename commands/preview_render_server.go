@@ -171,6 +171,7 @@ func (s *bannerServer) handleRender(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	s.rendersDone.Add(1)
 	resp := renderResponse{Status: out.Status, Format: out.Format, Bytes: out.Bytes, Notes: out.Notes, JobID: out.JobID}
 	if out.File != "" {
 		s.renderMu.Lock()

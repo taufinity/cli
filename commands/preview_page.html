@@ -442,9 +442,13 @@
     if (seekFn) {
       return {
         kind: "seek",
+        /* GSAP first, the hook last. A hook that seeks a running GSAP timeline
+           makes GSAP move the start of that timeline, measured from where the
+           global one is at that moment: with the global one still at the end of
+           the playback, seeking it afterwards put the hook's timeline back at 0. */
         seek: function (t) {
-          win.__taufinitySeek(t);
           if (tl) { tl.pause(); tl.seek(t); }
+          win.__taufinitySeek(t);
         },
         duration: durationOf(win, tl)
       };
@@ -458,6 +462,12 @@
     }
     return null;
   }
+  /* GSAP takes an animation off its global timeline once it has finished, so
+     after the playback there was nothing left to seek. Keep them on it. */
+  function keepFinished(win) {
+    var tl = globalTimelineOf(win);
+    if (tl && tl.autoRemoveChildren) tl.autoRemoveChildren = false;
+  }
   function globalTimelineOf(win) {
     var g = win.gsap;
     return g && g.globalTimeline ? g.globalTimeline : null;
@@ -468,7 +478,8 @@
     if (typeof d === "number" && d > 0 && isFinite(d)) return d;
     if (tl && typeof tl.duration === "function") {
       var td = tl.duration();
-      if (td > 0 && isFinite(td)) return td;
+      /* an animation that repeats forever counts as millions of seconds */
+      if (td > 0 && td < 86400) return td;
     }
     return 10;
   }
@@ -478,11 +489,14 @@
     var dur = info && typeof info.duration === "number" && isFinite(info.duration) && info.duration > 0 ? info.duration : 0;
     setGifAllowed(!!dur);
     if (!dur) { wrap.hidden = true; note.hidden = false; return; }
+    /* a banner reports again when its seek function comes late: the slider then
+       keeps its place, it only starts at 0 for a banner that was just opened */
+    var fresh = wrap.hidden;
     note.hidden = true;
     wrap.hidden = false;
     range.max = String(dur);
-    range.value = "0";
-    $("scrubber-time").textContent = "0.00 s";
+    if (fresh) range.value = "0";
+    $("scrubber-time").textContent = parseFloat(range.value).toFixed(2) + " s";
     range.oninput = function () {
       var t = parseFloat(range.value);
       $("scrubber-time").textContent = t.toFixed(2) + " s";

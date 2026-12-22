@@ -372,3 +372,52 @@ func TestMaybeWarn_NoWriteWhenSuppressed(t *testing.T) {
 func contains(haystack, needle string) bool {
 	return bytes.Contains([]byte(haystack), []byte(needle))
 }
+
+// DSlab feedback of 18 December: the notice stayed after updating.
+func TestNoNoticeOnTheLatestRelease(t *testing.T) {
+	t.Run("no update notice when the running version is the latest release, with or without a v prefix, also with a stale cache", func(t *testing.T) {
+		old := time.Now().Add(-30 * 24 * time.Hour)
+		caches := map[string]Cache{
+			"fresh":                       {CheckedAt: time.Now(), LatestVersion: "v0.6.32"},
+			"fresh, no v":                 {CheckedAt: time.Now(), LatestVersion: "0.6.32"},
+			"stale, this release":         {CheckedAt: old, LatestVersion: "v0.6.32"},
+			"stale, from before updating": {CheckedAt: old, LatestVersion: "v0.6.31"},
+			"failed check":                {CheckedAt: old},
+		}
+		for name, c := range caches {
+			withTempHome(t)
+			if err := SaveCache(c); err != nil {
+				t.Fatal(err)
+			}
+			// v0.6.32-3-gabcdef: built from source, three commits past the release.
+			for _, v := range []string{"v0.6.32", "0.6.32", "v0.6.32-3-gabcdef", "0.6.32-3-gabcdef", "v0.6.32-dirty", "v0.6.32-3-gabcdef-dirty"} {
+				var buf bytes.Buffer
+				if MaybeWarn(&buf, buildinfo.Info{Version: v}, LoadCache(), Options{}) || buf.Len() != 0 {
+					t.Errorf("cache %q, running %s: notice %q", name, v, buf.String())
+				}
+			}
+			// The other way round still warns, or silence would prove nothing.
+			if c.LatestVersion != "" && !MaybeWarn(&bytes.Buffer{}, buildinfo.Info{Version: "v0.6.30"}, LoadCache(), Options{}) {
+				t.Errorf("cache %q: v0.6.30 got no notice", name)
+			}
+		}
+		// A real pre-release is still older than its release.
+		if !IsNewerVersion("v0.6.32-rc1", "v0.6.32") {
+			t.Error("v0.6.32-rc1 must be behind v0.6.32")
+		}
+		if IsNewerVersion("v0.6.33-rc1", "v0.6.32") {
+			t.Error("v0.6.33-rc1 is not behind v0.6.32")
+		}
+	})
+}
+
+func TestSameVersion(t *testing.T) {
+	for _, tt := range []struct {
+		a, b string
+		want bool
+	}{{"v1.2.3", "1.2.3", true}, {"v1.2.3", "v1.2.4", false}, {"v1.2.3-rc1", "v1.2.3", false}, {"dev", "dev", true}, {"dev", "v1.2.3", false}} {
+		if got := SameVersion(tt.a, tt.b); got != tt.want {
+			t.Errorf("SameVersion(%q,%q) = %v", tt.a, tt.b, got)
+		}
+	}
+}

@@ -67,6 +67,8 @@ type bannerServer struct {
 	token      string
 	Renderer   *bannerRenderer
 	renderBusy atomic.Bool
+	// rendersDone counts the real renders Studio carried out in this run.
+	rendersDone atomic.Int32
 	// TemplateDir is the template folder; the render confirmation is kept in its
 	// .taufinity/preview.json. Empty (tests): remembered in memory only.
 	TemplateDir   string
@@ -116,6 +118,10 @@ func (s *bannerServer) Listen(port int) (net.Listener, error) {
 	s.addr = ln.Addr().String()
 	s.bannerAddr = bln.Addr().String()
 	s.bannerLn = bln
+	// Made here and not in Serve, which runs in its own goroutine: a Close right
+	// after the start must find them.
+	s.httpSrv = &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	s.bannerSrv = &http.Server{Handler: s.bannerHandler(), ReadHeaderTimeout: 10 * time.Second}
 	return ln, nil
 }
 
@@ -127,12 +133,9 @@ func (s *bannerServer) BannerOrigin() string { return "http://" + s.bannerAddr }
 // BannerBase is the URL the banner files are under: <origin>/<key>.
 func (s *bannerServer) BannerBase() string { return s.BannerOrigin() + "/" + s.bannerKey }
 
+// Serve answers on ln, the listener Listen returned, until Close.
 func (s *bannerServer) Serve(ln net.Listener) error {
-	s.httpSrv = &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	if s.bannerLn != nil {
-		s.bannerSrv = &http.Server{Handler: s.bannerHandler(), ReadHeaderTimeout: 10 * time.Second}
-		go func() { _ = s.bannerSrv.Serve(s.bannerLn) }()
-	}
+	go func() { _ = s.bannerSrv.Serve(s.bannerLn) }()
 	err := s.httpSrv.Serve(ln)
 	if err == http.ErrServerClosed {
 		return nil
@@ -150,8 +153,9 @@ func (s *bannerServer) Close() {
 	}
 	if s.bannerSrv != nil {
 		_ = s.bannerSrv.Close()
-	} else if s.bannerLn != nil {
-		_ = s.bannerLn.Close()
+	}
+	if s.bannerLn != nil {
+		_ = s.bannerLn.Close() // also when Serve never got to it
 	}
 	s.renderMu.Lock()
 	if s.renderDir != "" {
@@ -470,7 +474,10 @@ func (s *bannerServer) handleFile(w http.ResponseWriter, r *http.Request) {
 // bannerBridge runs inside the banner, which the page frames with
 // sandbox="allow-scripts" on another origin, so the page cannot reach into it.
 // It talks through postMessage: it tells the page what the banner offers (ready
-// meta tag, seek driver) and seeks when the page asks. The driver code is cut
+// meta tag, seek driver) and seeks when the page asks. It keeps looking: a
+// banner may register __taufinitySeek, or load GSAP, long after its load event,
+// and is then reported again. Nothing is remembered between seeks, so what came
+// late is moved too. See docs/preview-seek.md. The driver code is cut
 // from the page script (between the driver:start and driver:end markers), the
 // one place it is written and tested.
 func bannerBridge() string {
@@ -483,17 +490,22 @@ func bannerBridge() string {
 	}
 	return `(function(){window.__taufinityReady=function(){try{parent.postMessage({type:"taufinity-ready"},"*")}catch(e){}};` +
 		driver + `
-var drv=null;
+var told=null,loaded=false;
+function find(){try{return findDriver(window)}catch(e){return null}}
 function announce(){
-var uses=!!document.querySelector('meta[name="taufinity.ready"]');
-try{drv=findDriver(window)}catch(e){drv=null}
+var uses=!!document.querySelector('meta[name="taufinity.ready"]'),drv=find();
+told=drv?drv.kind:"";
 try{parent.postMessage({type:"taufinity-driver",usesReady:uses,driver:drv?{kind:drv.kind,duration:drv.duration}:null},"*")}catch(e){}
 }
-if(document.readyState==="complete"){announce()}else{window.addEventListener("load",announce)}
+function look(){try{keepFinished(window)}catch(e){}
+if(!loaded)return;var drv=find();if(drv&&drv.kind!==told)announce()}
+setInterval(look,100);
+function start(){loaded=true;look();if(told===null)announce()}
+if(document.readyState==="complete"){start()}else{window.addEventListener("load",start)}
 window.addEventListener("message",function(ev){
 if(ev.source!==parent||!ev.data||ev.data.type!=="taufinity-seek")return;
 var t=Number(ev.data.t);if(!isFinite(t))return;
-try{if(!drv)drv=findDriver(window);if(drv)drv.seek(t)}catch(e){}
+var drv=find();try{if(drv)drv.seek(t)}catch(e){}
 });
 })();`
 }

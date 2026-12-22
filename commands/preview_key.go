@@ -6,10 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/taufinity/cli/internal/fsutil"
 	"os"
 	"path/filepath"
 	"regexp"
+
+	"github.com/taufinity/cli/internal/config"
+	"github.com/taufinity/cli/internal/fsutil"
 )
 
 const (
@@ -33,6 +35,19 @@ type bannerKeyDoc struct {
 	// credits. It lives here, per template folder, and not in the browser: the
 	// page origin changes with the port, which differs every run.
 	RenderConfirmed bool `json:"render_confirmed,omitempty"`
+	// Org is the organisation last chosen for this folder with --org or
+	// TAUFINITY_ORG, so a next run needs no choice. See previewOrgFor.
+	Org *bannerOrgChoice `json:"org,omitempty"`
+}
+
+// bannerOrgChoice is a remembered organisation. The id only means something on
+// the Studio it was chosen for. Default is the general choice (`org use`) at
+// that moment: once that changes, the person chose again, and later, so the
+// remembered one no longer counts.
+type bannerOrgChoice struct {
+	ID      string `json:"id"`
+	Server  string `json:"server"`
+	Default string `json:"default,omitempty"`
 }
 
 // bannerFolderID is the hash of a folder's real path, symlinks resolved.
@@ -254,4 +269,53 @@ func readBannerKeyDoc(dir string) (bannerKeyDoc, error) {
 		return doc, fmt.Errorf("%s is onleesbaar", path)
 	}
 	return doc, nil
+}
+
+func savedOrg() string {
+	if cfg == nil {
+		return ""
+	}
+	return cfg.Org
+}
+
+// previewOrgFor is the organisation a preview of dir runs in: --org, then
+// TAUFINITY_ORG, then the one remembered for this folder, then `org use`. Empty
+// means the organisation of the login. remembered is true for the folder's own.
+// It only reads: nothing is written before Studio accepted the choice.
+func previewOrgFor(dir string) (org string, remembered bool) {
+	switch orgSource() {
+	case "--org", "TAUFINITY_ORG":
+		return GetOrg(), false
+	}
+	doc, err := readBannerKeyDoc(dir)
+	if err != nil || doc.Org == nil || !config.OrgIDPattern.MatchString(doc.Org.ID) {
+		return GetOrg(), false
+	}
+	// A copied folder brings the file along; its choice is not this folder's.
+	folder, err := bannerFolderID(dir)
+	if err != nil || doc.Folder != folder || doc.Org.Server != GetAPIURL() || doc.Org.Default != savedOrg() {
+		return GetOrg(), false
+	}
+	return doc.Org.ID, true
+}
+
+// rememberPreviewOrg keeps org for the next run in this folder; "" forgets it.
+// changed is false when the file already said so.
+func rememberPreviewOrg(dir, org string) (changed bool, err error) {
+	if _, err := templateKeyFor(dir); err != nil {
+		return false, err
+	}
+	doc, err := readBannerKeyDoc(dir)
+	if err != nil {
+		return false, err
+	}
+	var want *bannerOrgChoice
+	if org != "" {
+		want = &bannerOrgChoice{ID: org, Server: GetAPIURL(), Default: savedOrg()}
+	}
+	if (doc.Org == nil && want == nil) || (doc.Org != nil && want != nil && *doc.Org == *want) {
+		return false, nil
+	}
+	doc.Org = want
+	return true, replaceBannerKey(filepath.Join(dir, bannerStateDir, bannerKeyFile), doc)
 }

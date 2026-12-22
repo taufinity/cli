@@ -6,6 +6,12 @@ import (
 	"net/http"
 )
 
+// orgRefusedError is a refusal of the organisation itself: not approved, or
+// not one of this person's. Choosing the same one again cannot work.
+type orgRefusedError struct{ msg string }
+
+func (e *orgRefusedError) Error() string { return e.msg }
+
 // studioAccessError turns Studio's answer to a refused request into one Dutch
 // message. The server decides why a request is refused (its "code"); the CLI
 // only presents it. A 413 goes through bannerHTTPErrorText unchanged, so the
@@ -20,11 +26,11 @@ func studioAccessError(status int, body []byte, orgID string) error {
 
 	switch e.Code {
 	case "org_rejected", "org_pending":
-		return fmt.Errorf("Je organisatie (%s) is niet goedgekeurd door Taufinity Studio: %s. "+
-			"Kies een andere organisatie met: taufinity org use <id>  (taufinity org list toont ze)", orgID, text)
+		return &orgRefusedError{fmt.Sprintf("Je organisatie (%s) is niet goedgekeurd door Taufinity Studio: %s. "+
+			"Kies een andere organisatie met: taufinity org use <id>  (taufinity org list toont ze)", orgID, text)}
 	case "org_not_found":
-		return fmt.Errorf("Organisatie %s bestaat niet of je bent er geen lid van. "+
-			"Kies er een met: taufinity org use <id>", orgID)
+		return &orgRefusedError{fmt.Sprintf("Organisatie %s bestaat niet of je bent er geen lid van. "+
+			"Kies er een met: taufinity org use <id>", orgID)}
 	}
 	switch status {
 	case http.StatusUnauthorized:

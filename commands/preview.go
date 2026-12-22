@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -73,12 +74,19 @@ PRIJS
   Na het invullen toont de terminal "1 credit voor deze template, sessie tot
   HH:MM" of "binnen de sessie tot HH:MM, geen extra credit" (lokale tijd), en
   de pagina toont dezelfde tekst. De regel verschijnt alleen als hij verandert.
+  Bij het stoppen staat er wat deze sessie samen heeft verbruikt.
 
   De knop "Echte render (normale prijs)" op de pagina vraagt Studio om een echte
   render van de regel die je ziet, tegen de normale prijs: PNG 1 credit, GIF van
   10 frames 2 credits. De pagina vraagt dit één keer; je bevestiging wordt per
   sjabloonmap onthouden in .taufinity/preview.json (ook bij een volgende run op een
   andere poort). De render gebruikt de waarden van de laatste geslaagde vulling.
+
+ORGANISATIE
+  Kies je er een met --org <id> of TAUFINITY_ORG, dan wordt die onthouden voor deze
+  map zodra Studio hem accepteert; een volgende run vraagt en kiest niets opnieuw.
+  Volgorde: --org, TAUFINITY_ORG, onthouden voor deze map, 'taufinity org use'.
+  Kies je daarna een andere met 'taufinity org use', dan geldt die.
 
 SLEUTEL
   Bij het eerste gebruik maakt dit commando .taufinity/preview.json in de
@@ -168,13 +176,53 @@ func runBannerPreview(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	cleanStaleBannerDirs(os.TempDir(), bannerStaleAfter)
-	src := &bannerSource{Client: newBannerClient(), Dir: dir, DataFlag: flagBannerData, Row: flagBannerRow}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), previewStopSignals()...)
 	defer stop()
+	return previewFolder(ctx, dir)
+}
+
+// previewStopSignals end a preview in the normal way: temp folders removed, the
+// credits line printed. SIGHUP is a closed terminal; under nohup it is ignored
+// and must stay so.
+func previewStopSignals() []os.Signal {
+	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		sigs = append(sigs, syscall.SIGHUP)
+	}
+	return sigs
+}
+
+// previewFolder is one run of the preview, until ctx ends (Ctrl-C).
+func previewFolder(ctx context.Context, dir string) error {
+	org, remembered := previewOrgFor(dir)
+	if remembered {
+		Print("Organisatie: %s, onthouden voor deze map (een andere: --org <id>)\n", org)
+	}
+	chosen := orgSource() == "--org" || orgSource() == "TAUFINITY_ORG"
+	flagOrg = org // every request and message of this run names the same one
+
+	src := &bannerSource{Client: newBannerClient(), Dir: dir, DataFlag: flagBannerData, Row: flagBannerRow}
+	// settle handles the organisation after the first fill: a choice Studio
+	// accepted is kept for the next run, a remembered one it refuses is dropped.
+	settle := func(err error) error {
+		var refused *orgRefusedError
+		switch {
+		case err == nil && chosen:
+			if changed, rerr := rememberPreviewOrg(dir, org); rerr != nil {
+				fmt.Fprintf(os.Stderr, "De organisatie kon niet worden onthouden: %v\n", rerr)
+			} else if changed {
+				Print("Organisatie %s wordt onthouden voor deze map.\n", org)
+			}
+		case remembered && errors.As(err, &refused):
+			if _, rerr := rememberPreviewOrg(dir, ""); rerr == nil {
+				return fmt.Errorf("%w. De onthouden keuze voor deze map is gewist", err)
+			}
+		}
+		return err
+	}
 
 	if bannerInit {
-		return runBannerInit(ctx, src, bannerForce)
+		return settle(runBannerInit(ctx, src, bannerForce))
 	}
 
 	_, _, dataPath, err := loadBannerRows(dir, flagBannerData, flagBannerRow)
@@ -186,10 +234,12 @@ func runBannerPreview(cmd *cobra.Command, args []string) error {
 	}
 	Print("Sjabloon invullen op de server...\n")
 	res, err := src.Fill(ctx)
-	if err != nil {
+	if err = settle(err); err != nil {
 		return err
 	}
 	srv := newBannerServer()
+	// From here a fill was made, so however the run ends it says what it cost.
+	defer func() { Print("%s\n", src.UsageText(int(srv.rendersDone.Load()))) }()
 	srv.TemplateDir = dir
 	srv.Renderer = &bannerRenderer{Client: newBannerRenderClient(), Dir: dir, DataFlag: flagBannerData, Row: flagBannerRow}
 	defer srv.Close()
