@@ -421,3 +421,56 @@ func TestSameVersion(t *testing.T) {
 		}
 	}
 }
+
+// The same feedback, along the whole path of a command: the version as the build
+// sets it, the cache file as it lies on disk, before and after the refresh.
+func TestNoUpdateNoticeWhenRunningLatest(t *testing.T) {
+	fresh := time.Now().UTC().Format(time.RFC3339)
+	old := time.Now().Add(-30 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	for _, tt := range []struct{ name, version, file, tag string }{
+		{"latest with a v prefix", "v0.6.32", `{"checked_at":"` + fresh + `","latest_version":"v0.6.32"}`, "v0.6.32"},
+		{"latest without a v prefix", "v0.6.32", `{"checked_at":"` + fresh + `","latest_version":"0.6.32"}`, "0.6.32"},
+		{"running without a v prefix", "0.6.32", `{"checked_at":"` + fresh + `","latest_version":"v0.6.32"}`, "v0.6.32"},
+		{"dev suffix", "v0.6.32-3-gabcdef", `{"checked_at":"` + fresh + `","latest_version":"v0.6.32"}`, "v0.6.32"},
+		{"dirty dev suffix", "v0.6.32-3-gabcdef-dirty", `{"checked_at":"` + fresh + `","latest_version":"v0.6.32"}`, "v0.6.32"},
+		{"stale cache file from before the update", "v0.6.32", `{"checked_at":"` + old + `","latest_version":"v0.6.31"}`, "v0.6.32"},
+		{"stale cache file naming this release", "v0.6.32", `{"checked_at":"` + old + `","latest_version":"v0.6.32"}`, "v0.6.32"},
+		{"cache file of an old CLI, with a commit", "v0.6.32", `{"checked_at":"` + fresh + `","latest_sha":"db2c158aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`, "v0.6.32"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			withTempHome(t)
+			if err := os.MkdirAll(filepath.Dir(cachePath()), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(cachePath(), []byte(tt.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			info := buildinfo.Resolve(buildinfo.Inputs{LDFlagVersion: tt.version})
+			silent := func(when string) {
+				t.Helper()
+				var buf bytes.Buffer
+				if MaybeWarn(&buf, info, LoadCache(), Options{}) || buf.Len() != 0 {
+					t.Errorf("%s the refresh: notice %q", when, buf.String())
+				}
+			}
+			silent("before")
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(`{"tag_name":"` + tt.tag + `"}`))
+			}))
+			defer srv.Close()
+			r := &Runner{APIURL: srv.URL, HTTPClient: srv.Client()}
+			r.Start(context.Background())
+			r.Wait(5 * time.Second)
+			if got := LoadCache().LatestVersion; got != tt.tag {
+				t.Fatalf("refresh stored %q, want %q", got, tt.tag)
+			}
+			silent("after")
+
+			// The release before it does get the notice, or silence proves nothing.
+			if !MaybeWarn(&bytes.Buffer{}, buildinfo.Info{Version: "v0.6.31"}, LoadCache(), Options{}) {
+				t.Error("v0.6.31 got no notice")
+			}
+		})
+	}
+}

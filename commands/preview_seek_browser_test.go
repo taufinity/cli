@@ -89,52 +89,58 @@ func scrubTo(t *testing.T, ctx chromedpCtx, sec, x float64) {
 
 const jsScrubberShown = `!document.getElementById("scrubber").hidden`
 
-func TestPreviewSeekBrowser(t *testing.T) {
-	t.Run("seeking works after playback has ended", func(t *testing.T) {
-		for name, script := range map[string]string{
-			"gsap only": `gsap.to("#b",{x:100,duration:0.4,ease:"none"});`,
-			// The hook seeks a timeline that is still on GSAP's root.
-			"hook that seeks a gsap animation": `var a=gsap.to("#b",{x:100,duration:0.4,ease:"none"});window.__taufinityDuration=0.4;window.__taufinitySeek=function(t){a.seek(t)};`,
-			"hook without gsap":                `put(100);window.__taufinityDuration=0.4;window.__taufinitySeek=function(t){put(t/0.4*100)};`,
-		} {
-			t.Run(name, func(t *testing.T) {
-				ctx := seekPage(t, script)
-				waitJS(t, ctx, jsScrubberShown+` && window.testX > 99`)
-				time.Sleep(600 * time.Millisecond) // well past the end
-				scrubTo(t, ctx, 0.2, 50)
-				scrubTo(t, ctx, 0.1, 25)
-				scrubTo(t, ctx, 0.3, 75)
-				scrubTo(t, ctx, 0, 0)
-			})
-		}
-	})
-
-	t.Run("a creative that registers its seek function late is still scrubbed", func(t *testing.T) {
-		t.Run("hook after load", func(t *testing.T) {
-			ctx := seekPage(t, `delete window.gsap;setTimeout(function(){window.__taufinityDuration=2;window.__taufinitySeek=function(t){put(t/2*100)}},700);`)
-			waitJS(t, ctx, jsScrubberShown)
-			if got := jsString(t, ctx, `document.getElementById("scrubber-range").max + " " + document.getElementById("scrubber-note").hidden + " " + document.querySelector('input[name="render-format"][value="gif"]').disabled`); got != "2 true false" {
-				t.Errorf("max, note hidden, gif disabled = %q, want 2 true false", got)
-			}
-			scrubTo(t, ctx, 1, 50)
-			scrubTo(t, ctx, 0.5, 25)
-		})
-		t.Run("gsap after the hook", func(t *testing.T) {
-			// A script from outside that arrives late: the hook drives nothing here.
-			ctx := seekPage(t, `var g=window.gsap;delete window.gsap;window.__taufinityDuration=0.4;window.__taufinitySeek=function(){};
-				setTimeout(function(){window.gsap=g;g.globalTimeline.seek(0);g.to("#b",{x:100,duration:0.4,ease:"none"})},700);`)
-			waitJS(t, ctx, `window.testX > 99`)
-			time.Sleep(300 * time.Millisecond)
+func TestSeekingWorksAfterPlaybackEnded(t *testing.T) {
+	scripts := map[string]string{
+		"gsap only": `gsap.to("#b",{x:100,duration:0.4,ease:"none"});`,
+		// The hook seeks a timeline that is still on GSAP's root.
+		"hook that seeks a gsap animation": `var a=gsap.to("#b",{x:100,duration:0.4,ease:"none"});window.__taufinityDuration=0.4;window.__taufinitySeek=function(t){a.seek(t)};`,
+		"hook without gsap":                `put(100);window.__taufinityDuration=0.4;window.__taufinitySeek=function(t){put(t/0.4*100)};`,
+	}
+	if os.Getenv("TAUFINITY_TEST_GSAP") != "" { // the copy has no timelines
+		scripts["finished timeline"] = `gsap.timeline().to("#b",{x:100,duration:0.4,ease:"none"});`
+		scripts["hook that seeks a finished timeline"] = `var tl=gsap.timeline().to("#b",{x:100,duration:0.4,ease:"none"});window.__taufinityDuration=0.4;window.__taufinitySeek=function(t){tl.seek(t)};`
+	}
+	for name, script := range scripts {
+		t.Run(name, func(t *testing.T) {
+			ctx := seekPage(t, script)
+			waitJS(t, ctx, jsScrubberShown+` && window.testX > 99`)
+			time.Sleep(600 * time.Millisecond) // well past the end
 			scrubTo(t, ctx, 0.2, 50)
+			scrubTo(t, ctx, 0.1, 25)
+			scrubTo(t, ctx, 0.3, 75)
 			scrubTo(t, ctx, 0, 0)
 		})
-		t.Run("the slider keeps its place when the hook arrives", func(t *testing.T) {
-			ctx := seekPage(t, `window.gsap.to("#b",{x:100,duration:2,ease:"none"});setTimeout(function(){window.__taufinitySeek=function(){}},1200);`)
-			scrubTo(t, ctx, 1, 50)
-			time.Sleep(1500 * time.Millisecond)
-			if got := jsString(t, ctx, `document.getElementById("scrubber-range").value`); !strings.HasPrefix(got, "1") {
-				t.Errorf("slider jumped to %s", got)
-			}
-		})
+	}
+}
+
+func TestLateSeekRegistrationStillScrubbed(t *testing.T) {
+	t.Run("hook after load", func(t *testing.T) {
+		ctx := seekPage(t, `delete window.gsap;setTimeout(function(){window.__taufinityDuration=2;window.__taufinitySeek=function(t){put(t/2*100)}},700);`)
+		waitJS(t, ctx, jsScrubberShown)
+		if got := jsString(t, ctx, `document.getElementById("scrubber-range").max + " " + document.getElementById("scrubber-note").hidden + " " + document.querySelector('input[name="render-format"][value="gif"]').disabled`); got != "2 true false" {
+			t.Errorf("max, note hidden, gif disabled = %q, want 2 true false", got)
+		}
+		scrubTo(t, ctx, 1, 50)
+		scrubTo(t, ctx, 0.5, 25)
+	})
+	t.Run("gsap after the hook", func(t *testing.T) {
+		// A script from outside that arrives late: the hook drives nothing here.
+		ctx := seekPage(t, `var g=window.gsap;delete window.gsap;window.__taufinityDuration=0.4;window.__taufinitySeek=function(){};
+				setTimeout(function(){window.gsap=g;g.globalTimeline.seek(0);g.to("#b",{x:100,duration:0.4,ease:"none"})},700);`)
+		waitJS(t, ctx, `window.testX > 99`)
+		time.Sleep(300 * time.Millisecond)
+		scrubTo(t, ctx, 0.2, 50)
+		scrubTo(t, ctx, 0, 0)
+	})
+}
+
+func TestPreviewSeekBrowser(t *testing.T) {
+	t.Run("the slider keeps its place when the hook arrives", func(t *testing.T) {
+		ctx := seekPage(t, `window.gsap.to("#b",{x:100,duration:2,ease:"none"});setTimeout(function(){window.__taufinitySeek=function(){}},1200);`)
+		scrubTo(t, ctx, 1, 50)
+		time.Sleep(1500 * time.Millisecond)
+		if got := jsString(t, ctx, `document.getElementById("scrubber-range").value`); !strings.HasPrefix(got, "1") {
+			t.Errorf("slider jumped to %s", got)
+		}
 	})
 }
