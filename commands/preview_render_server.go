@@ -154,7 +154,9 @@ func (s *bannerServer) handleRender(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.rendersStarted.Add(1)
+	if s.Renderer.Sent == nil {
+		s.Renderer.Sent = &s.rendersStarted
+	}
 	out, err := s.Renderer.Render(ctx, rep, in.Row, in.Format, file)
 	if err != nil {
 		var re *renderError

@@ -354,7 +354,7 @@ func unfinishedRendersNote(started, done int) string {
 	}
 	n := started - done
 	if n == 1 {
-		return "Let op: 1 echte render was nog bezig of is afgebroken; Studio kan die al hebben berekend. Controleer je verbruik in Studio."
+		return "Let op: 1 echte render was nog bezig of is afgebroken; Studio kan die al in rekening hebben gebracht. Controleer je verbruik in Studio."
 	}
-	return fmt.Sprintf("Let op: %d echte renders waren nog bezig of zijn afgebroken; Studio kan die al hebben berekend. Controleer je verbruik in Studio.", n)
+	return fmt.Sprintf("Let op: %d echte renders waren nog bezig of zijn afgebroken; Studio kan die al in rekening hebben gebracht. Controleer je verbruik in Studio.", n)
 }

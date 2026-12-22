@@ -95,4 +95,4 @@ func HasDescribeTail(v string) bool {
 	return describeTail.MatchString(v)
 }
 
-var describeTail = regexp.MustCompile(`-\d+-g[0-9a-f]{4,}`)
+var describeTail = regexp.MustCompile(`-\d+-g[0-9a-f]{4,}(?:-?dirty)?$`)

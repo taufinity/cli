@@ -490,7 +490,7 @@ adressen stelt de CLI zelf geen grens: ze haalt ze niet op, je browser doet dat.
 | Pauze na een 429 of 503 | wat Studio vraagt, hooguit 30 seconden | `httpclient.RetryAfter(hdr` (commands/preview_fill.go:260) | bepaalt de render-kant |
 | Login vernieuwen | 20 seconden per poging | `cfg.Timeout = 20 * time.Second` (internal/api/client.go:143) | geldt alleen voor de CLI |
 | Tijd voor een echte render | 5,5 minuut | `bannerRenderClientTimeout` (commands/preview.go:141) | bepaalt de render-kant |
-| Echte render: sjabloonmap omhoog, bestand terug | 32 MB en 5.000 bestanden omhoog, 64 MB terug | `MaxBytes: bannerMaxZip` (commands/preview_render.go:129), `PreviewMaxResponse = 64` (internal/api/client.go:72) | strenger: batch neemt een sjabloon-ZIP tot 50 MB |
+| Echte render: sjabloonmap omhoog, bestand terug | 32 MB en 5.000 bestanden omhoog, 64 MB terug | `MaxBytes: bannerMaxZip` (commands/preview_render.go:134), `PreviewMaxResponse = 64` (internal/api/client.go:72) | strenger: batch neemt een sjabloon-ZIP tot 50 MB |
 | Mappen die worden bewaakt | 2.000 | `bannerMaxWatchDirs = 2000` (commands/preview_watch.go:56) | geldt alleen voor de preview |
 | Bestanden die elke 2 seconden worden nagekeken | 5.000 | `bannerPollMaxFiles = 5000` (commands/preview_watch.go:65) | geldt alleen voor de preview |
 | Extern adres: grootte per bestand | geen grens in de CLI; het bestand komt niet langs de CLI maar rechtstreeks in het frame | `sandbox="allow-scripts"` (commands/preview_page.html:145) | batch: beeld en audio 25 MB, video 25 MB, 100 MB per regel |

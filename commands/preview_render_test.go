@@ -522,3 +522,70 @@ func TestPreviewRenderResultServed(t *testing.T) {
 		}
 	})
 }
+
+// TestPreviewRenderCountsOnlyRendersThatReachedStudio: the closing note of a preview session says a render
+// may have been charged only when one was really sent to Studio and not refused.
+func TestPreviewRenderCountsOnlyRendersThatReachedStudio(t *testing.T) {
+	counts := func(s *bannerServer) (int, int) { return int(s.rendersStarted.Load()), int(s.rendersDone.Load()) }
+	t.Run("refused_before_studio_is_not_counted", func(t *testing.T) {
+		fs := newFakeRenderStudio(t)
+		s, base := startRenderServer(t, fs)
+		if code, _ := postRender(t, base, s.token, "", `{"row":0,"format":"bmp"}`); code != 400 {
+			t.Fatalf("code = %d", code)
+		}
+		if code, _ := postRender(t, base, s.token, "", `{"row":99,"format":"png"}`); code == 200 {
+			t.Fatal("a missing row must be refused")
+		}
+		if started, done := counts(s); started != 0 || done != 0 {
+			t.Fatalf("started=%d done=%d, want 0 0", started, done)
+		}
+		if note := unfinishedRendersNote(counts(s)); note != "" {
+			t.Fatalf("no note expected, got %q", note)
+		}
+	})
+	t.Run("refused_by_studio_is_not_counted", func(t *testing.T) {
+		fs := newFakeRenderStudio(t)
+		fs.renderStatus = http.StatusUnprocessableEntity
+		fs.renderBody = `{"error":"geen tijdlijn"}`
+		s, base := startRenderServer(t, fs)
+		if code, _ := postRender(t, base, s.token, "", `{"row":0,"format":"gif"}`); code != 422 {
+			t.Fatalf("code = %d", code)
+		}
+		if started, done := counts(s); started != 0 || done != 0 {
+			t.Fatalf("started=%d done=%d, want 0 0", started, done)
+		}
+	})
+	t.Run("a_finished_render_is_counted_once_and_needs_no_note", func(t *testing.T) {
+		fs := newFakeRenderStudio(t)
+		s, base := startRenderServer(t, fs)
+		if code, body := postRender(t, base, s.token, "", `{"row":0,"format":"png"}`); code != 200 {
+			t.Fatalf("%d %s", code, body)
+		}
+		if started, done := counts(s); started != 1 || done != 1 {
+			t.Fatalf("started=%d done=%d, want 1 1", started, done)
+		}
+		if note := unfinishedRendersNote(counts(s)); note != "" {
+			t.Fatalf("no note expected, got %q", note)
+		}
+	})
+	t.Run("a_render_whose_file_never_arrived_is_reported", func(t *testing.T) {
+		fs := newFakeRenderStudio(t)
+		fs.hold = make(chan struct{})
+		fs.entered = make(chan struct{}, 1)
+		s, base := startRenderServer(t, fs)
+		go func() { postRender(t, base, s.token, "", `{"row":0,"format":"png"}`) }()
+		select {
+		case <-fs.entered:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the render never reached studio")
+		}
+		started, done := counts(s)
+		close(fs.hold)
+		if started != 1 || done != 0 {
+			t.Fatalf("started=%d done=%d, want 1 0 while Studio is still rendering", started, done)
+		}
+		if note := unfinishedRendersNote(started, done); !strings.Contains(note, "in rekening hebben gebracht") {
+			t.Fatalf("the unfinished render must be reported, got %q", note)
+		}
+	})
+}
