@@ -467,7 +467,7 @@ is leidend.
 ### Grenzen in de preview
 
 Er is geen maximum per lokaal bestand: alleen de map als geheel telt. Aan externe
-adressen stelt de preview zelf geen grens.
+adressen stelt de CLI zelf geen grens: ze haalt ze niet op, je browser doet dat.
 
 | Wat | Grens in de preview | Waar het vandaan komt | Verschil met een batch in de Product Layer (standaardprofiel) |
 |---|---|---|---|
@@ -478,18 +478,28 @@ adressen stelt de preview zelf geen grens.
 | Alle bestanden van een regel samen | geen aparte grens | `bannerMaxAnswerBody` (commands/preview_fill.go:35) geldt voor alle regels samen | batch: 100 MB per regel |
 | Antwoord van Studio, ingepakt | 64 MB voor alle regels samen | `bannerMaxAnswerBody` (commands/preview_fill.go:35) | geldt alleen voor de preview |
 | Antwoord uitgepakt | 512 MB samen, 128 MB per bestand, 5.000 bestanden | `bannerMaxUnpack` (commands/preview_fill.go:31), `bannerMaxOneFile` (commands/preview_fill.go:32), `bannerMaxAnswerFile` (commands/preview_fill.go:36) | geldt alleen voor de preview |
+| Rapport in het antwoord (`report.json`) | 4 MB | `bannerMaxReport` (commands/preview_fill.go:37) | geldt alleen voor de preview |
+| Regels in dat rapport | 60 | `bannerMaxReportRows` (commands/preview_fill.go:38) | geldt alleen voor de preview |
 | Afmeting van de banner | 4096 x 4096 | `bannerMaxDim` (commands/preview_fill.go:39) | bepaalt de render-kant |
 | Tijd voor één keer invullen | 60 seconden | `60*time.Second` (internal/api/client.go:80) | bepaalt de render-kant |
+| Opnieuw proberen na een 502, 503 of 504 | één keer, na de wachttijd die Studio vraagt, hooguit 30 seconden | `cfg.MaxBackoff = 30 * time.Second` (internal/api/client.go:92) | bepaalt de render-kant |
+| Pauze na een 429 of 503 | wat Studio vraagt, hooguit 30 seconden | `httpclient.RetryAfter(hdr` (commands/preview_fill.go:260) | bepaalt de render-kant |
+| Login vernieuwen | 20 seconden per poging | `cfg.Timeout = 20 * time.Second` (internal/api/client.go:143) | geldt alleen voor de CLI |
 | Tijd voor een echte render | 5,5 minuut | `bannerRenderClientTimeout` (commands/preview.go:141) | bepaalt de render-kant |
-| Extern adres: grootte per bestand | geen grens, je browser laadt het zelf | `frame-ancestors http://` (commands/preview_server.go:259) | batch: beeld en audio 25 MB, video 25 MB, 100 MB per regel |
-| Extern adres: time-out | geen eigen time-out, die van je browser geldt | `frame-ancestors http://` (commands/preview_server.go:259) | bepaalt de render-kant |
-| Extern adres: toegestane hosts | geen lijst, alles mag | `frame-ancestors http://` (commands/preview_server.go:259) | bepaalt de render-kant |
+| Echte render: sjabloonmap omhoog, bestand terug | 32 MB en 5.000 bestanden omhoog, 64 MB terug | `MaxBytes: bannerMaxZip` (commands/preview_render.go:129), `PreviewMaxResponse = 64` (internal/api/client.go:72) | strenger: batch neemt een sjabloon-ZIP tot 50 MB |
+| Mappen die worden bewaakt | 2.000 | `bannerMaxWatchDirs = 2000` (commands/preview_watch.go:56) | geldt alleen voor de preview |
+| Bestanden die elke 2 seconden worden nagekeken | 5.000 | `bannerPollMaxFiles = 5000` (commands/preview_watch.go:65) | geldt alleen voor de preview |
+| Extern adres: grootte per bestand | geen grens in de CLI; het bestand komt niet langs de CLI maar rechtstreeks in het frame | `sandbox="allow-scripts"` (commands/preview_page.html:145) | batch: beeld en audio 25 MB, video 25 MB, 100 MB per regel |
+| Extern adres: time-out | geen time-out in de CLI; wanneer je browser opgeeft, ligt hier niet vast | `sandbox="allow-scripts"` (commands/preview_page.html:145) | bepaalt de render-kant |
+| Extern adres: toegestane hosts | de CLI heeft geen lijst en controleert het adres niet; of een host echt laadt, ligt hier niet vast | `WriteField("rows"` (commands/preview_fill.go:245) stuurt de waarde ongewijzigd door | bepaalt de render-kant |
 | Extern adres tijdens invullen of een echte render | de CLI haalt niets op en stuurt het adres als tekst mee | `WriteField("rows"` (commands/preview_fill.go:245) | bepaalt de render-kant |
 
 De batchgrenzen staan niet in deze code; ze zijn overgenomen uit het standaardprofiel van
 de Product Layer. Een groot extern bestand kan dus in de preview werken en in een batch
-worden geweigerd. De banner draait in een sandbox: beelden en scripts van buiten laden
-gewoon, een extern lettertype of een `fetch` werkt alleen als die server dat toestaat (CORS).
+worden geweigerd. Dat de CLI geen host tegenhoudt, betekent niet dat elke host werkt: je
+browser of de andere server kan een bestand weigeren. De banner draait in een sandbox, dus
+een extern lettertype of een `fetch` werkt alleen als die server dat toestaat (CORS). Welke
+hosts een render of batch toestaat, bepaalt de render-kant.
 
 ### Waarschuwingen in de preview
 
