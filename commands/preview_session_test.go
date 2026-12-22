@@ -302,3 +302,20 @@ func TestPreviewPrintsCreditsAtTheEnd(t *testing.T) {
 		}
 	})
 }
+
+func TestUnfinishedRendersNoteSaysSoWhenARenderDidNotFinish(t *testing.T) {
+	if got := unfinishedRendersNote(2, 2); got != "" {
+		t.Fatalf("all renders finished must say nothing, got %q", got)
+	}
+	if got := unfinishedRendersNote(0, 0); got != "" {
+		t.Fatalf("no renders must say nothing, got %q", got)
+	}
+	one := unfinishedRendersNote(2, 1)
+	if !strings.Contains(one, "1 echte render") || !strings.Contains(one, "Controleer je verbruik in Studio") {
+		t.Fatalf("one unfinished render must be named and point at Studio, got %q", one)
+	}
+	two := unfinishedRendersNote(3, 1)
+	if !strings.Contains(two, "2 echte renders") {
+		t.Fatalf("two unfinished renders must be counted, got %q", two)
+	}
+}

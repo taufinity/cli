@@ -69,6 +69,9 @@ type bannerServer struct {
 	renderBusy atomic.Bool
 	// rendersDone counts the real renders Studio carried out in this run.
 	rendersDone atomic.Int32
+	// rendersStarted counts the real renders that were asked for. Studio may have carried out and charged
+	// one that was cut off before the file arrived, so a difference with rendersDone is reported at the end.
+	rendersStarted atomic.Int32
 	// TemplateDir is the template folder; the render confirmation is kept in its
 	// .taufinity/preview.json. Empty (tests): remembered in memory only.
 	TemplateDir   string

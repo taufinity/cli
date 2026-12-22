@@ -474,3 +474,18 @@ func TestNoUpdateNoticeWhenRunningLatest(t *testing.T) {
 		})
 	}
 }
+
+func TestHasDescribeTail(t *testing.T) {
+	for v, want := range map[string]bool{
+		"v0.6.32":                   false,
+		"0.6.32":                    false,
+		"v0.6.32-rc1":               false,
+		"v0.6.32-3-gabcdef":         true,
+		"v0.6.32-3-gabcdef12-dirty": true,
+		"dev":                       false,
+	} {
+		if got := HasDescribeTail(v); got != want {
+			t.Errorf("HasDescribeTail(%q) = %v, want %v", v, got, want)
+		}
+	}
+}

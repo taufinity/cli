@@ -431,8 +431,8 @@ als je login zelf is ingetrokken of verlopen; het toegangstoken vernieuwt vanzel
 | Opnieuw invullen binnen dat uur (opslaan) | 0 credits | `chargeText() string` (commands/preview_fill.go:110) |
 | Eerste wijziging na dat uur | 1 credit, een nieuw uur | `sessie verlopen` (commands/preview_page.html:371) |
 | Opslaan zonder open browsertabblad | niets, er wordt niet ingevuld | `Changed(ctx context.Context)` (commands/preview_watch.go:349) |
-| De pagina herladen of een andere regel kiezen | niets, dat blijft lokaal | `handleState(w http` (commands/preview_server.go:358) |
-| `--init` | telt als een keer invullen | `runBannerInit(ctx context.Context` (commands/preview.go:322) |
+| De pagina herladen of een andere regel kiezen | niets, dat blijft lokaal | `handleState(w http` (commands/preview_server.go:361) |
+| `--init` | telt als een keer invullen | `runBannerInit(ctx context.Context` (commands/preview.go:327) |
 | Knop "Echte render" | de normale prijs, los van het uur | `handleRender(w http` (commands/preview_render_server.go:119) |
 
 Het uur geldt per ontwikkelaar en per sjabloonmap: de map stuurt zijn eigen sleutel mee

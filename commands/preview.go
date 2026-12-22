@@ -239,7 +239,12 @@ func previewFolder(ctx context.Context, dir string) error {
 	}
 	srv := newBannerServer()
 	// From here a fill was made, so however the run ends it says what it cost.
-	defer func() { Print("%s\n", src.UsageText(int(srv.rendersDone.Load()))) }()
+	defer func() {
+		Print("%s\n", src.UsageText(int(srv.rendersDone.Load())))
+		if note := unfinishedRendersNote(int(srv.rendersStarted.Load()), int(srv.rendersDone.Load())); note != "" {
+			Print("%s\n", note)
+		}
+	}()
 	srv.TemplateDir = dir
 	srv.Renderer = &bannerRenderer{Client: newBannerRenderClient(), Dir: dir, DataFlag: flagBannerData, Row: flagBannerRow}
 	defer srv.Close()
@@ -339,4 +344,17 @@ func runBannerInit(ctx context.Context, src *bannerSource, force bool) error {
 	}
 	Print("%s geschreven met %d velden. Vul de gegevens in en draai 'taufinity preview'.\n", target, len(res.Report.Fields))
 	return nil
+}
+
+// unfinishedRendersNote says so when a real render was asked for but did not finish in this run. Studio may
+// have carried it out and charged it before the file reached us, so the total above can be too low.
+func unfinishedRendersNote(started, done int) string {
+	if started <= done {
+		return ""
+	}
+	n := started - done
+	if n == 1 {
+		return "Let op: 1 echte render was nog bezig of is afgebroken; Studio kan die al hebben berekend. Controleer je verbruik in Studio."
+	}
+	return fmt.Sprintf("Let op: %d echte renders waren nog bezig of zijn afgebroken; Studio kan die al hebben berekend. Controleer je verbruik in Studio.", n)
 }

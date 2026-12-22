@@ -152,7 +152,9 @@ func runInstall(cmd *cobra.Command) error {
 	Print("Updating from %s\n", current.Version)
 
 	rememberLatest(rel.TagName)
-	if !current.Dirty && updatecheck.SameVersion(current.Version, rel.TagName) {
+	// A build from source (v0.6.32-3-gabcdef) reads as its tag for the notice, but it is not the release:
+	// `update` must still install the release for it.
+	if !current.Dirty && !updatecheck.HasDescribeTail(current.Version) && updatecheck.SameVersion(current.Version, rel.TagName) {
 		Print("Already up to date at %s.\n", current.Version)
 		return nil
 	}

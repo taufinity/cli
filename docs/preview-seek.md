@@ -8,7 +8,7 @@ drie klopten. Het waren drie fouten in de preview, niet in de sjablonen, en ze z
 
 De banner draait in een eigen, afgeschermd frame; de pagina kan er niet in kijken.
 
-1. In de banner zit een klein script (`func bannerBridge()` (commands/preview_server.go:483)). Dat meldt aan de pagina
+1. In de banner zit een klein script (`func bannerBridge()` (commands/preview_server.go:486)). Dat meldt aan de pagina
    of er een tijdlijn is: `window.__taufinitySeek`, GSAP, of beide
    (`function findDriver(win)` (commands/preview_page.html:439)).
 2. De pagina toont dan de tijdbalk (`function setupScrubber(info)` (commands/preview_page.html:487)). Zonder tijdlijn
@@ -22,7 +22,7 @@ De banner draait in een eigen, afgeschermd frame; de pagina kan er niet in kijke
 |---|---|---|
 | Werkt de balk na het afspelen? | Een banner met alleen `__taufinitySeek`: ja, dat werkte. Met GSAP: nee. GSAP haalt een animatie van zijn globale tijdlijn zodra die klaar is, dus er was daarna niets meer om te verplaatsen. | De preview laat klare animaties op de tijdlijn staan: `function keepFinished(win)` (commands/preview_page.html:467). |
 | Werkt `__taufinitySeek` samen met GSAP? | Nee, sinds v0.6.30. Toen ging de preview na jouw functie ook GSAP zelf verplaatsen. Riep jouw functie `tl.seek(t)` aan op een lopende tijdlijn, dan schoof GSAP het begin daarvan op en zette de tweede stap haar terug naar het begin. | De volgorde is omgedraaid, eerst GSAP en als laatste jouw functie: `win.__taufinitySeek(t);` (commands/preview_page.html:451). |
-| Werkt een functie die laat komt? | Nee. De preview keek één keer, bij het laden van de pagina. Kwam `__taufinitySeek` of GSAP later, dan bleef de balk weg, of bleef GSAP stilstaan. | De preview blijft kijken en meldt de banner opnieuw: `setInterval(look,100)` (commands/preview_server.go:502). De balk houdt daarbij zijn plek. |
+| Werkt een functie die laat komt? | Nee. De preview keek één keer, bij het laden van de pagina. Kwam `__taufinitySeek` of GSAP later, dan bleef de balk weg, of bleef GSAP stilstaan. | De preview blijft kijken en meldt de banner opnieuw: `setInterval(look,100)` (commands/preview_server.go:505). De balk houdt daarbij zijn plek. |
 
 Een animatie die eindeloos herhaalt telt bij GSAP als miljoenen seconden, waardoor de balk
 onbruikbaar was. De balk is dan 10 seconden lang, of wat je opgeeft in

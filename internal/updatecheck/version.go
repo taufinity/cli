@@ -89,3 +89,10 @@ func IsRelease(v string) bool {
 	_, ok := parseSemver(v)
 	return ok
 }
+
+// HasDescribeTail reports whether v is a build made after its tag (git describe form, v0.6.32-3-gabcdef).
+func HasDescribeTail(v string) bool {
+	return describeTail.MatchString(v)
+}
+
+var describeTail = regexp.MustCompile(`-\d+-g[0-9a-f]{4,}`)
