@@ -39,7 +39,7 @@ onbruikbaar was. De balk is dan 10 seconden lang, of wat je opgeeft in
 ## Hoe het is getest
 
 In een echte Chrome, met de tests in `func TestSeekingWorksAfterPlaybackEnded` (commands/preview_seek_browser_test.go:92) en
-`func TestLateSeekRegistrationStillScrubbed` (commands/preview_seek_browser_test.go:116). Voor de
+`func TestLateSeekRegistrationStillScrubbed` (commands/preview_seek_browser_test.go:120). Voor de
 oplossing faalden ze, met dezelfde klachten. De tests gebruiken een kleine namaak van GSAP
 (`const miniGSAP` (commands/preview_seek_browser_test.go:23)), zodat er niets gedownload wordt. Tegen de echte GSAP 3.12.5 is
 de uitkomst gelijk, voor en na de oplossing, ook voor een `gsap.timeline()` die klaar is. Zelf nadoen:

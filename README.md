@@ -446,8 +446,17 @@ geboekt en tot wanneer het uur loopt; de CLI toont dat antwoord en rekent zelf n
 - In de terminal als je stopt: "Verbruikt in deze sessie: 1 credit voor de preview."
   Dat is alles wat Studio voor deze run meldde (`UsageText(renders int)` (commands/preview_fill.go:158)). Echte
   renders staan er als aantal bij, want hun prijs zit niet in het antwoord van Studio.
-- Het totaal van je organisatie staat niet in de CLI. Waar Studio dat zelf toont, is
-  vanuit de CLI niet te zien; vraag het je contactpersoon bij Taufinity.
+- **Verbruikspagina in Studio:** die is er nog niet voor deze credits (stand december 2026).
+  Studio houdt het maandtotaal van je organisatie wel bij. Je leest het zo:
+  - Vraag het een assistent die met Studio is verbonden (`taufinity mcp install`):
+    "Hoeveel credits hebben we deze maand verbruikt, en hoeveel daarvan aan previews?"
+    Die gebruikt daarvoor `get_creative_usage`.
+  - Of via de API van Studio: `GET /api/creatives/usage?month=2026-12`. Zonder `month` krijg
+    je de huidige maand.
+
+  Je ziet het totaal in credits en euro's, per campagne en per persoon, en onder
+  `by_kind.previews` de credits voor previews. Dit overzicht komt uit Studio zelf; de code
+  ervan staat niet in deze repository, en de CLI heeft er geen eigen commando voor.
 
 Sla je op terwijl een vulling nog loopt, dan breekt het commando die af. Had Studio daar al
 een credit voor geboekt, dan ontbreekt die in de regel aan het eind; de boeking van Studio

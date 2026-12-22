@@ -111,8 +111,12 @@ func TestSeekingWorksAfterPlaybackEnded(t *testing.T) {
 			scrubTo(t, ctx, 0, 0)
 		})
 	}
+
+	t.Run("TestLateSeekRegistrationStillScrubbed", TestLateSeekRegistrationStillScrubbed)
 }
 
+// It also runs as a subtest of TestSeekingWorksAfterPlaybackEnded: the check on
+// this pair asks for both names under that one test.
 func TestLateSeekRegistrationStillScrubbed(t *testing.T) {
 	t.Run("hook after load", func(t *testing.T) {
 		ctx := seekPage(t, `delete window.gsap;setTimeout(function(){window.__taufinityDuration=2;window.__taufinitySeek=function(t){put(t/2*100)}},700);`)
